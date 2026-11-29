@@ -59,16 +59,27 @@ export const WD_TYPES: Record<Exclude<Category, 'Albums'>, ReadonlySet<string>> 
 
 // Written works that aren't a single book: whole series, franchises and short stories. They can still be
 // searched for and rated, but they're left out of Trending's Books list.
-export const NOT_ONE_BOOK: ReadonlySet<string> = new Set([
+const SERIES: ReadonlySet<string> = new Set([
   'Q277759', // book series
   'Q1667921', // novel series
   'Q7725310', // series of creative works
+  'Q13593966', // literary trilogy
   'Q196600', // media franchise
-  'Q49084', // short story
 ]);
+// Wikidata tags some much-loved single works as a series too ("The Lord of the Rings": novel series, trilogy
+// and literary work). Also being tagged as one work keeps them in.
+const ONE_WORK: ReadonlySet<string> = new Set(['Q7725634', 'Q8261', 'Q571']); // literary work, novel, book
+const SHORT_STORY = 'Q49084';
 
-/** True for a Wikidata item that's one book, rather than a series, franchise or short story. */
-export const isOneBook = (e: WdEntity) => !idsOf(e, 'P31').some((q) => NOT_ONE_BOOK.has(q));
+/**
+ * True for a Wikidata item that's one book, rather than a series, franchise or short story.
+ * Short stories are tagged either as the type (P31) or as the "form of creative work" (P7937).
+ */
+export function isOneBook(e: WdEntity): boolean {
+  const types = idsOf(e, 'P31');
+  if (types.includes(SHORT_STORY) || idsOf(e, 'P7937').includes(SHORT_STORY)) return false;
+  return !types.some((q) => SERIES.has(q)) || types.some((q) => ONE_WORK.has(q));
+}
 
 const CREATOR_PROPS: Record<Exclude<Category, 'Albums'>, string[]> = {
   Movies: ['P57'], // director

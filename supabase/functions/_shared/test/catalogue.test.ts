@@ -103,12 +103,17 @@ t('keys and cache normalisation', () => {
 });
 
 t('trending books: single books only, no series or short stories', () => {
-  const book = (id: string, ...types: string[]): WdEntity => ({ id, claims: { P31: types.map(claim) } });
-  assert.equal(isOneBook(book('Q1', 'Q7725634', 'Q8261')), true); // a novel
-  assert.equal(isOneBook(book('Q2', 'Q277759')), false); // book series
-  assert.equal(isOneBook(book('Q3', 'Q196600', 'Q1667921')), false); // franchise / novel series
-  assert.equal(isOneBook(book('Q4', 'Q49084')), false); // short story
-  assert.equal(isOneBook(book('Q5', 'Q1279564')), true); // short story collection is a book
+  // P31 types as Wikidata has them for these items (checked November 2026).
+  const book = (id: string, types: string[], form: string[] = []): WdEntity => ({ id, claims: { P31: types.map(claim), P7937: form.map(claim) } });
+  assert.equal(isOneBook(book('Q1', ['Q7725634', 'Q8261'])), true); // a novel
+  assert.equal(isOneBook(book('Q844', ['Q277759', 'Q106974458'])), false); // James Bond
+  assert.equal(isOneBook(book('Q11679', ['Q1667921', 'Q13593966'])), false); // The Hunger Games (series)
+  assert.equal(isOneBook(book('Q131612237', ['Q1667921'])), false); // Dungeon Crawler Carl (series)
+  assert.equal(isOneBook(book('Q15228', ['Q1667921', 'Q13593966', 'Q7725634'], ['Q7797293'])), true); // The Lord of the Rings
+  assert.equal(isOneBook(book('Q464928', ['Q277759', 'Q7725310', 'Q7725634', 'Q9197378'], ['Q8261'])), true); // In Search of Lost Time
+  assert.equal(isOneBook(book('Q969352', ['Q7725634'], ['Q49084'])), false); // The Feeling of Power (short story)
+  assert.equal(isOneBook(book('Q5', ['Q49084'])), false); // short story as the type
+  assert.equal(isOneBook(book('Q6', ['Q1279564'])), true); // short story collection is a book
 });
 
 console.log(`${n} passed`);
