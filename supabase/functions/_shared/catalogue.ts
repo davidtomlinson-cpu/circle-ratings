@@ -57,6 +57,19 @@ export const WD_TYPES: Record<Exclude<Category, 'Albums'>, ReadonlySet<string>> 
   ]),
 };
 
+// Written works that aren't a single book: whole series, franchises and short stories. They can still be
+// searched for and rated, but they're left out of Trending's Books list.
+export const NOT_ONE_BOOK: ReadonlySet<string> = new Set([
+  'Q277759', // book series
+  'Q1667921', // novel series
+  'Q7725310', // series of creative works
+  'Q196600', // media franchise
+  'Q49084', // short story
+]);
+
+/** True for a Wikidata item that's one book, rather than a series, franchise or short story. */
+export const isOneBook = (e: WdEntity) => !idsOf(e, 'P31').some((q) => NOT_ONE_BOOK.has(q));
+
 const CREATOR_PROPS: Record<Exclude<Category, 'Albums'>, string[]> = {
   Movies: ['P57'], // director
   'TV shows': ['P170', 'P162'], // creator, producer

@@ -1,5 +1,5 @@
 // Network helpers for the outside catalogue sources, shared by the catalogue and trending-refresh functions.
-import { type Found, fromWikidata, labelOf, type WdEntity, wdCreatorIds } from './catalogue.ts';
+import { type Found, fromWikidata, isOneBook, labelOf, type WdEntity, wdCreatorIds } from './catalogue.ts';
 import { resolveTitles, sumDays } from './trending.ts';
 
 // Both sources ask for an identifying User-Agent with a way to contact us. Set CATALOGUE_CONTACT
@@ -103,6 +103,17 @@ export async function wdRows(ids: string[], tries = 3, wait = 1200): Promise<Fou
   const pe = await wdEntities(people, 'labels', tries, wait);
   const names = Object.fromEntries(Object.entries(pe).map(([k, e]) => [k, labelOf(e)]));
   return ids.map((id) => ents[id] && fromWikidata(ents[id], names)).filter((x): x is Found => !!x);
+}
+
+/** Of these Wikidata items, the ones that aren't a single book (series, franchises, short stories). */
+export async function notOneBook(ids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const ents = await wdEntities(ids.slice(i, i + 50), 'claims', 4, 2000);
+    for (const [id, e] of Object.entries(ents)) if (!isOneBook(e)) out.add(id);
+    if (i + 50 < ids.length) await sleep(800);
+  }
+  return out;
 }
 
 /** Wikidata Query Service (SPARQL). One query can look up hundreds of items at once. */

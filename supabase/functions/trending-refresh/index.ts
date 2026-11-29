@@ -13,7 +13,7 @@
 import { type Category, type Found, fromMusicBrainz, type MbReleaseGroup, WD_TYPES } from '../_shared/catalogue.ts';
 import { admin } from '../_shared/admin.ts';
 import { type DescTitle, fetchDescriptions, isFresh } from '../_shared/descriptions.ts';
-import { categoryArticles, enwikiArticles, fetchJson, flushHealth, mb, sleep, sparql, UA, wdRows, wikidataForArticles, wikiViews } from '../_shared/sources.ts';
+import { categoryArticles, enwikiArticles, notOneBook, fetchJson, flushHealth, mb, sleep, sparql, UA, wdRows, wikidataForArticles, wikiViews } from '../_shared/sources.ts';
 import {
   type FilmDate, inCinemas, ukRelease,
   estimateListeners, lastDays, type ListenRow, mergeListens, type Popularity, sumWikiViews, topPerCategory, type WikiTopDay,
@@ -110,8 +110,8 @@ async function refreshBookCandidates(db: Db, report: Record<string, string | num
   }
 }
 
-/** Rank every book candidate (plus books already on the most-read list) by a week of views. */
-async function booksByViews(db: Db, fromTop: Ranked[]): Promise<Ranked[]> {
+/** Rank every book candidate (plus books already on the most-read list) by a week of views. Single books only. */
+async function booksByViews(db: Db, fromTop: Ranked[], report: Record<string, string | number>): Promise<Ranked[]> {
   const { data } = await db.from('book_candidates').select('wikidata_id, article');
   const article = new Map((data ?? []).map((r) => [r.wikidata_id as string, r.article as string]));
   const topIds = fromTop.map((r) => r.wikidata_id!).filter((id) => !article.has(id));
@@ -125,20 +125,23 @@ async function booksByViews(db: Db, fromTop: Ranked[]): Promise<Ranked[]> {
 
   // Full details for the leaders (books already on the most-read list are known), keeping only real books.
   const known = new Map(fromTop.map((r) => [r.wikidata_id!, r]));
-  const lead = ranked.slice(0, KEEP + 20);
+  const lead = ranked.slice(0, KEEP + 30); // spare places for any that aren't single books
   const need = lead.map((r) => r.id).filter((id) => !known.has(id));
   const found = new Map<string, Found>();
   for (let i = 0; i < need.length; i += 50) {
     for (const f of await wdRows(need.slice(i, i + 50), 6, 3000)) found.set(f.wikidata_id!, f);
     await sleep(1500);
   }
-  return lead
+  const books = lead
     .map((r) => {
       const f = known.get(r.id) ?? found.get(r.id);
       return f && f.category === 'Books' ? { ...f, score: r.views } : null;
     })
-    .filter((r): r is Ranked => !!r)
-    .slice(0, KEEP);
+    .filter((r): r is Ranked => !!r);
+  // Leave out series, franchises and short stories ("James Bond", an Asimov story in the news).
+  const skip = await notOneBook(books.map((b) => b.wikidata_id!));
+  if (skip.size) report.booksSkipped = books.filter((b) => skip.has(b.wikidata_id!)).map((b) => b.title).join(', ');
+  return books.filter((b) => !skip.has(b.wikidata_id!)).slice(0, KEEP);
 }
 
 // ---- In cinemas -----------------------------------------------------------------
@@ -260,7 +263,7 @@ async function refreshAll(db: Db, report: Record<string, string | number>) {
       let rows = topPerCategory(await fromWikipedia(), KEEP);
       // Books get their own, fuller ranking; if that fails, the few from the most-read list are used.
       try {
-        const books = await booksByViews(db, rows.filter((r) => r.category === 'Books'));
+        const books = await booksByViews(db, rows.filter((r) => r.category === 'Books'), report);
         report.bookCandidatesRanked = books.length;
         if (books.length >= 5) rows = [...rows.filter((r) => r.category !== 'Books'), ...books];
       } catch (e) {

@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types supabase/functions/_shared/test/catalogue.test.ts
 import assert from 'node:assert/strict';
-import { fromMusicBrainz, fromWikidata, labelOf, mbQuery, normaliseQuery, parseKey, rankAlbums, smartCase, wdCreatorIds, type WdEntity } from '../catalogue.ts';
+import { fromMusicBrainz, fromWikidata, isOneBook, labelOf, mbQuery, normaliseQuery, parseKey, rankAlbums, smartCase, wdCreatorIds, type WdEntity } from '../catalogue.ts';
 
 let n = 0;
 const t = (name: string, fn: () => void) => { fn(); n++; console.log('ok', name); };
@@ -100,6 +100,15 @@ t('keys and cache normalisation', () => {
   assert.equal(parseKey('mb:../../etc'), null);
   assert.equal(normaliseQuery('  The   GODFATHER!! '), 'the godfather');
   assert.equal(normaliseQuery("What's Going On?"), "what's going on");
+});
+
+t('trending books: single books only, no series or short stories', () => {
+  const book = (id: string, ...types: string[]): WdEntity => ({ id, claims: { P31: types.map(claim) } });
+  assert.equal(isOneBook(book('Q1', 'Q7725634', 'Q8261')), true); // a novel
+  assert.equal(isOneBook(book('Q2', 'Q277759')), false); // book series
+  assert.equal(isOneBook(book('Q3', 'Q196600', 'Q1667921')), false); // franchise / novel series
+  assert.equal(isOneBook(book('Q4', 'Q49084')), false); // short story
+  assert.equal(isOneBook(book('Q5', 'Q1279564')), true); // short story collection is a book
 });
 
 console.log(`${n} passed`);
