@@ -1,5 +1,6 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import type { Cat } from '../data/types';
 import { useApp, type TitleRow } from '../state/store';
 import { supabase } from './supabase';
@@ -20,19 +21,32 @@ export function useWorldTrending(cat: Cat | 'All' = 'All', limit = 30, inCinemas
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
+  // Only the latest request may update the screen: switching tabs quickly must never show an older tab's list.
+  const latest = useRef(0);
+  const shown = useRef('');
   const load = useCallback(async () => {
+    const req = ++latest.current;
+    const key = `${cat}|${limit}|${inCinemas}`;
+    if (shown.current !== key) setRows([]); // a different tab: don't show the old tab's list while loading
     setLoading(true);
     const { data, error: e } = await supabase.rpc('world_trending', { p_category: cat === 'All' ? null : cat, p_limit: limit, p_in_cinemas: inCinemas });
+    if (req !== latest.current) return;
     setLoading(false);
     setError(!!e);
     if (!data) return;
     const list = data as (Omit<TitleRow, 'source'> & { rank: number; previous_rank: number | null; score: number; source: WorldRow['source']; release_date: string | null; updated_at: string })[];
     learnTitles(list.map((r) => ({ id: r.id, key: r.key, category: r.category, title: r.title, creator: r.creator, year: r.year, source: r.key.includes(':') ? 'catalogue' : 'static' })));
     setUpdatedAt(list.reduce<string | null>((a, r) => (!a || r.updated_at > a ? r.updated_at : a), null));
+    shown.current = `${cat}|${limit}|${inCinemas}`;
     setRows(list.map((r) => ({ key: r.key, rank: r.rank, previousRank: r.previous_rank, score: Number(r.score), source: r.source, releaseDate: r.release_date })));
   }, [cat, limit, inCinemas, learnTitles]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+  // Coming back to the app after a failed load: try again by itself.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active' && error) void load(); });
+    return () => sub.remove();
+  }, [error, load]);
   return { rows, updatedAt, loading, error, reload: load };
 }
 

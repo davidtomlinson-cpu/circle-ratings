@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { Icon } from '../../components/Icon';
 import { SearchField } from '../../components/SearchField';
 import { AddBtn, openTitle } from '../../components/TitleRow';
-import { Card, Chip, ChipRow, Disc, H, HeartPill, ListRow, Page, Row, SectionLabel, T } from '../../components/ui';
+import { Btn, Card, Chip, ChipRow, Disc, H, HeartPill, ListRow, Page, Row, SectionLabel, T } from '../../components/ui';
 import type { Cat } from '../../data/types';
 import { item } from '../../data/model';
 import { movement, useTrending } from '../../lib/useTrending';
@@ -80,7 +80,13 @@ export default function Trending() {
         </Card>
       )}
 
-      {world.error && <T size={14} color={c.textMuted} center>Couldn’t load trending. Check your connection.</T>}
+      {world.error && !world.loading && (
+        <Card style={{ gap: 10, alignItems: 'center' }}>
+          <T size={14} color={c.textMuted} center>Couldn’t load trending. Check your connection and try again.</T>
+          <Btn small kind="secondary" label="Try again" onPress={() => { void world.reload(); void club.reload(); }} />
+        </Card>
+      )}
+      {world.loading && !world.rows.length && <T size={13} color={c.textMuted} center style={{ paddingVertical: 20 }}>Loading trending…</T>}
       {!world.error && !world.loading && !world.rows.length && (
         <T size={14} color={c.textMuted} center style={{ paddingVertical: 20 }}>
           {t.cinema ? 'No trending cinema releases right now. The list updates once a day.' : 'Nothing here yet. The list updates once a day.'}

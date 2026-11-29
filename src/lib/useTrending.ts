@@ -1,5 +1,6 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import type { Cat } from '../data/types';
 import { useApp, type TitleRow } from '../state/store';
 import { supabase } from './supabase';
@@ -16,9 +17,13 @@ export function useTrending(cat: Cat | 'All' = 'All', limit = 20) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
+  // Only the latest request may update the screen: switching tabs quickly must never show an older tab's list.
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const req = ++latest.current;
     setLoading(true);
     const { data, error: e } = await supabase.rpc('trending_titles', { p_category: cat === 'All' ? null : cat, p_days: 7, p_limit: limit });
+    if (req !== latest.current) return;
     setLoading(false);
     setError(!!e);
     if (!data) return;
@@ -28,6 +33,11 @@ export function useTrending(cat: Cat | 'All' = 'All', limit = 20) {
   }, [cat, limit, learnTitles]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+  // Coming back to the app after a failed load: try again by itself.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active' && error) void load(); });
+    return () => sub.remove();
+  }, [error, load]);
   return { rows, loading, error, reload: load };
 }
 

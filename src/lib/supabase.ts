@@ -6,7 +6,23 @@ const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 if (!url || !key) throw new Error('Missing EXPO_PUBLIC_SUPABASE_URL / EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env');
 
+// A request on a phone can stall for ever (signal drops, app backgrounded mid-request). Give every call a
+// deadline so screens show an error with a retry instead of loading for good. Server functions get longer.
+const timedFetch: typeof fetch = (input, init) => {
+  const href = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+  const ms = href.includes('/functions/v1/') ? 45000 : 20000;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  const outer = init?.signal;
+  if (outer) {
+    if (outer.aborted) ctrl.abort();
+    else outer.addEventListener('abort', () => ctrl.abort(), { once: true });
+  }
+  return fetch(input, { ...init, signal: ctrl.signal }).finally(() => clearTimeout(timer));
+};
+
 export const supabase = createClient(url, key, {
+  global: { fetch: timedFetch },
   auth: {
     storage: localStorage,
     autoRefreshToken: true,
