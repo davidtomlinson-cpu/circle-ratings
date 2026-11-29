@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
+import { Field } from '../../components/Field';
 import { Icon } from '../../components/Icon';
 import { CatChips } from '../../components/CatChips';
 import { openTitle } from '../../components/TitleRow';
@@ -30,6 +31,8 @@ export default function Friend() {
   const [custom, setCustom] = useState<Custom>({});
   const [cat, setCat] = useState<Cat | 'All'>('All');
   const [confirm, setConfirm] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
 
   useEffect(() => {
     if (!id || !m?.iSee) return;
@@ -67,6 +70,18 @@ export default function Friend() {
   const match = rows ? tasteMatch(s.my, rows) : null;
   const shown = (rows ?? []).filter((r) => cat === 'All' || item(r.key, custom).cat === cat);
 
+  const renamed = !!m.realName && m.realName !== m.name;
+  const startEdit = () => {
+    setDraft(m.name);
+    setEditing(true);
+  };
+  const saveName = async () => {
+    if (await s.renameMember(m.id, draft)) setEditing(false);
+  };
+  const resetName = async () => {
+    if (await s.renameMember(m.id, '')) setEditing(false);
+  };
+
   const remove = async () => {
     if (await s.removeMember(m.id)) router.back();
   };
@@ -78,9 +93,31 @@ export default function Friend() {
         <Disc size={64} bg={color.a300} label={m.name[0]} display={false} />
         <View style={{ flex: 1 }}>
           <H size={26}>{m.name}</H>
+          {renamed && <T size={12} color={c.textMuted}>Their name: {m.realName}</T>}
           <T size={13} color={c.textMuted}>{m.iSee ? `${rows?.length ?? m.rated ?? 0} in their list` : 'List locked'}</T>
         </View>
+        {!editing && (
+          <Pressable onPress={startEdit} accessibilityRole="button" accessibilityLabel={`Rename ${m.name}`} hitSlop={10}>
+            <T size={14} weight="bold" color={color.a300}>Rename</T>
+          </Pressable>
+        )}
       </Row>
+
+      {editing && (
+        <Card style={{ gap: 10 }}>
+          <T size={13} color={c.textSoft}>Only you see this name. {m.realName} won’t be told.</T>
+          <Field value={draft} onChangeText={setDraft} maxLength={40} autoFocus placeholder={m.realName} returnKeyType="done" onSubmitEditing={saveName} />
+          <Row gap={8}>
+            <Btn small label="Save" onPress={saveName} disabled={!draft.trim()} style={{ flex: 1 }} />
+            <Btn small label="Cancel" kind="secondary" onPress={() => setEditing(false)} style={{ flex: 1 }} />
+          </Row>
+          {renamed && (
+            <Pressable onPress={resetName} style={{ alignItems: 'center', paddingVertical: 4 }}>
+              <T size={13} weight="bold" color={c.textSoft}>Use their own name ({m.realName})</T>
+            </Pressable>
+          )}
+        </Card>
+      )}
 
       {!m.iSee ? (
         <Card style={{ alignItems: 'center', gap: 8, paddingVertical: 28 }}>

@@ -41,7 +41,8 @@ export type Access = {
 };
 export type Member = {
   id: string;
-  name: string;
+  name: string; // my nickname for them, if I set one, otherwise their own name
+  realName: string; // the name they chose
   seesMine: boolean; // can they see my list (my privacy settings)
   iSee: boolean; // can I see their list (their privacy settings)
   rated: number | null; // only when I can see their list
@@ -81,6 +82,8 @@ type Actions = {
   refreshUnread: () => Promise<void>;
   refreshAccess: () => Promise<void>;
   removeMember: (id: string) => Promise<boolean>;
+  /** Rename someone in my circle (only I see it). Empty goes back to their own name. */
+  renameMember: (id: string, nickname: string) => Promise<boolean>;
   /** Remember title details that arrived from the server (search, trending, other people's lists). */
   learnTitles: (rows: TitleRow[]) => void;
   /** Fetch details for any of these keys we don't know yet. */
@@ -255,6 +258,19 @@ export const useApp = create<State>()(
           const prev = get().circle;
           set({ circle: prev.filter((m) => m.id !== id) });
           const { error } = await supabase.rpc('remove_from_circle', { p_member: id });
+          if (error) {
+            set({ circle: prev });
+            get().showError(friendlyError(error));
+            return false;
+          }
+          return true;
+        },
+
+        renameMember: async (id, nickname) => {
+          const prev = get().circle;
+          const clean = nickname.replace(/\s+/g, ' ').trim().slice(0, 40);
+          set({ circle: prev.map((m) => (m.id === id ? { ...m, name: clean || m.realName || m.name } : m)) });
+          const { error } = await supabase.rpc('set_circle_nickname', { p_member: id, p_nickname: clean });
           if (error) {
             set({ circle: prev });
             get().showError(friendlyError(error));
@@ -438,10 +454,10 @@ export const useApp = create<State>()(
   ),
 );
 
-type OverviewRow = { member_id: string; name: string; sees_mine: boolean; i_see_theirs: boolean; rated: number | null; top_title_key: string | null };
+type OverviewRow = { member_id: string; name: string; real_name?: string | null; sees_mine: boolean; i_see_theirs: boolean; rated: number | null; top_title_key: string | null };
 function toMembers(rows: OverviewRow[] | null): Member[] {
   return (rows ?? []).map((r) => ({
-    id: r.member_id, name: r.name, seesMine: r.sees_mine, iSee: r.i_see_theirs,
+    id: r.member_id, name: r.name, realName: r.real_name ?? r.name, seesMine: r.sees_mine, iSee: r.i_see_theirs,
     rated: r.rated == null ? null : Number(r.rated), topKey: r.top_title_key,
   }));
 }

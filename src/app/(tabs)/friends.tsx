@@ -16,7 +16,7 @@ export default function Friends() {
   const [q, setQ] = useState('');
   useTitles(circle.map((m) => m.topKey));
   useFocusEffect(useCallback(() => { void refreshCircle(); }, [refreshCircle]));
-  const shown = [...circle].sort((a, b) => a.name.localeCompare(b.name)).filter((m) => matches(q, m.name));
+  const shown = [...circle].sort((a, b) => a.name.localeCompare(b.name)).filter((m) => matches(q, m.name) || matches(q, m.realName ?? ''));
 
   return (
     <Page tabs>
