@@ -1,0 +1,36 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>You’ve been added to a SofaClub family plan</title><style>
+:root{--bg:#fbf7f2;--text:#231a15;--muted:#6b5d54;--line:#e6dcd2;--accent:#b5452f;--th:#f3ebe2}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1411;--text:#f2e9e1;--muted:#b3a397;--line:#3a2f29;--accent:#f08a6d;--th:#261d18}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:32px 16px 64px}h1{font-size:30px;line-height:1.2;margin:0 0 4px}
+h2{font-size:20px;margin:36px 0 8px}.meta{color:var(--muted);margin:0 0 24px}a{color:var(--accent)}
+nav{display:flex;gap:16px;margin-bottom:28px;font-size:14px}table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px}
+th,td{border:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}th{background:var(--th)}
+.wrap{overflow-x:auto}li{margin:4px 0}
+</style></head><body><main>
+<nav><a href="../">SofaClub</a><a href="../terms/">Terms of use</a><a href="../privacy/">Privacy policy</a></nav>
+<h1>You’ve been added to a SofaClub family plan</h1>
+<p style="font-size:18px">Your place on their plan is free: no payment needed.</p>
+<p><a id="open" class="btn" href="#">Open in SofaClub</a></p>
+<p class="meta">Don’t have the app yet? Get it first, then tap the button above again.</p>
+<p><a class="store" href="https://apps.apple.com/gb/app/id6837823830">Download on the App Store</a> &nbsp; <a class="store" href="https://play.google.com/store/apps/details?id=com.davala.circleratings">Get it on Google Play</a></p>
+<h2>Or enter the code</h2>
+<p>In the app, tap “Have a family invitation?” on the plans screen and enter:</p>
+<p id="code" style="font-size:28px;font-weight:700;letter-spacing:2px"></p>
+<style>.btn{display:inline-block;padding:14px 26px;border-radius:28px;background:var(--accent);color:#fff;text-decoration:none;font-weight:700;font-size:17px}.store{display:inline-block;margin:4px 0;font-weight:600}</style>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var code = (q.get('c') || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20);
+  var scheme = /^sofaclub(-test)?$/.test(q.get('s') || '') ? q.get('s') : 'sofaclub';
+  document.getElementById('code').textContent = code || '—';
+  var deep = scheme + '://family-join?code=' + encodeURIComponent(code);
+  var a = document.getElementById('open');
+  a.href = deep;
+  // Try to open the app straight away on phones; if it isn't installed, the page simply stays here.
+  if (code && /iPhone|iPad|Android/i.test(navigator.userAgent)) setTimeout(function () { location.href = deep; }, 300);
+})();
+</script>
+
+</main></body></html>
