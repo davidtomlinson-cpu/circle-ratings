@@ -13,13 +13,14 @@
 import { type Category, type Found, fromMusicBrainz, type MbReleaseGroup, WD_TYPES } from '../_shared/catalogue.ts';
 import { admin } from '../_shared/admin.ts';
 import { type DescTitle, fetchDescriptions, isFresh } from '../_shared/descriptions.ts';
-import { enwikiArticles, fetchJson, flushHealth, mb, sleep, sparql, UA, wdRows, wikiViews } from '../_shared/sources.ts';
+import { categoryArticles, enwikiArticles, fetchJson, flushHealth, mb, sleep, sparql, UA, wdRows, wikidataForArticles, wikiViews } from '../_shared/sources.ts';
 import {
   type FilmDate, inCinemas, ukRelease,
-  articleFromUrl, estimateListeners, lastDays, type ListenRow, mergeListens, type Popularity, sumWikiViews, topPerCategory, type WikiTopDay,
+  estimateListeners, lastDays, type ListenRow, mergeListens, type Popularity, sumWikiViews, topPerCategory, type WikiTopDay,
 } from '../_shared/trending.ts';
 
 const KEEP = 50; // per category
+const RECENT_BOOKS = 150; // most-read recent books kept as candidates each day
 const CANDIDATES = 500; // most-read articles to check each day
 
 type Db = ReturnType<typeof admin>;
@@ -65,26 +66,31 @@ async function fromWikipedia(): Promise<Ranked[]> {
 // ---- Books: their own candidates, ranked by a week of Wikipedia views ---------------
 
 // Wikipedia's overall most-read list has only a handful of books, so books are ranked from their own list:
-// recent books with an English article (refreshed daily at 04:47), every book in SofaClub (classics, Top 50,
+// this year's and the last two years' novels and non-fiction (refreshed daily at 04:47), every book in SofaClub (classics, Top 50,
 // books people added), and any book already on the most-read list.
-const BOOK_TYPES = ['Q8261', 'Q7725634', 'Q277759', 'Q725377', 'Q1667921', 'Q12106333']; // novel, literary work, series, graphic novel, novel series, poetry (plain "book" makes the query too slow)
-
-/** The 04:47 run: refresh the saved candidate list. If Wikidata is slow, yesterday's list stays. */
+/**
+ * The 04:47 run: refresh the saved candidate list from Wikipedia's year categories ("2026 novels",
+ * "2025 non-fiction books" ...): light, reliable lookups. If Wikipedia is busy, the saved list stays.
+ */
 async function refreshBookCandidates(db: Db, report: Record<string, string | number>) {
-  const since = new Date(Date.now() - 2.5 * 365 * 864e5).toISOString().slice(0, 10);
+  const year = new Date().getUTCFullYear();
+  const cats = [year, year - 1, year - 2].flatMap((y) => [`${y} novels`, `${y} non-fiction books`]);
   try {
-    const res = await sparql(
-      `SELECT ?item ?article WHERE { VALUES ?t { ${BOOK_TYPES.map((q) => `wd:${q}`).join(' ')} } ?item wdt:P31 ?t; wdt:P577 ?date. FILTER(?date >= "${since}T00:00:00Z"^^xsd:dateTime) ?article schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>. ?item wikibase:sitelinks ?links. } ORDER BY DESC(?links) LIMIT 300`,
-    );
-    const rows = [...new Map(res.results.bindings.map((b) => [b.item.value.split('/').pop()!, articleFromUrl(b.article.value)])).entries()]
-      .filter(([, article]) => article)
-      .map(([wikidata_id, article]) => ({ wikidata_id, article, source: 'recent', updated_at: new Date().toISOString() }));
-    if (rows.length) {
-      const { error } = await db.from('book_candidates').upsert(rows, { onConflict: 'wikidata_id' });
-      if (error) throw new Error(error.message);
-      // Recent books that dropped out of the query for two weeks go.
-      await db.from('book_candidates').delete().eq('source', 'recent').lt('updated_at', new Date(Date.now() - 14 * 864e5).toISOString());
-    }
+    const titles = new Set<string>();
+    for (const c of cats) for (const t of await categoryArticles(c)) titles.add(t);
+    // Keep the 150 most-read of them as candidates, so the 05:17 ranking stays quick.
+    const views = await wikiViews([...titles]);
+    const leaders = [...views].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, RECENT_BOOKS).map(([t]) => t);
+    const items = await wikidataForArticles(leaders);
+    const now = new Date().toISOString();
+    const rows = [...new Map([...items].map(([article, wikidata_id]) => [wikidata_id, article])).entries()]
+      .map(([wikidata_id, article]) => ({ wikidata_id, article, source: 'recent', updated_at: now }));
+    if (rows.length < 20) throw new Error(`only ${rows.length} recent books found`);
+    const { error } = await db.from('book_candidates').upsert(rows, { onConflict: 'wikidata_id' });
+    if (error) throw new Error(error.message);
+    // Recent books that are no longer among the leaders go.
+    await db.from('book_candidates').delete().eq('source', 'recent').lt('updated_at', now);
+    report.recentChecked = titles.size;
     report.recentBooks = rows.length;
   } catch (e) {
     report.recentBooks = `kept the saved list (${String(e)})`;

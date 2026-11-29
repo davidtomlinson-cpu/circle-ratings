@@ -164,3 +164,39 @@ export async function enwikiArticles(ids: string[]): Promise<Map<string, string>
   }
   return out;
 }
+
+/** Article titles in an English Wikipedia category (articles only, not sub-categories). */
+export async function categoryArticles(category: string, max = 1500): Promise<string[]> {
+  const out: string[] = [];
+  let cont: Record<string, string> | undefined = {};
+  for (let round = 0; cont && out.length < max && round < 10; round++) {
+    const url = 'https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
+      action: 'query', list: 'categorymembers', cmtitle: `Category:${category}`, cmnamespace: '0', cmlimit: '500', format: 'json', formatversion: '2', ...cont,
+    });
+    const r = (await fetchJson(url, {}, 3, 2000)) as { continue?: Record<string, string>; query?: { categorymembers?: { title: string }[] } };
+    out.push(...(r.query?.categorymembers ?? []).map((m) => m.title));
+    cont = r.continue;
+    await sleep(300);
+  }
+  return out.slice(0, max);
+}
+
+/** Wikidata item for each English Wikipedia article (50 per request). Articles without one are left out. */
+export async function wikidataForArticles(titles: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < titles.length; i += 50) {
+    const batch = titles.slice(i, i + 50);
+    const url = 'https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
+      action: 'query', prop: 'pageprops', ppprop: 'wikibase_item', redirects: '1', titles: batch.join('|'), format: 'json', formatversion: '2',
+    });
+    const r = (await fetchJson(url, {}, 3, 2000)) as {
+      query?: { pages?: { title: string; pageprops?: { wikibase_item?: string } }[]; normalized?: { from: string; to: string }[]; redirects?: { from: string; to: string }[] };
+    };
+    const item = new Map((r.query?.pages ?? []).filter((p) => p.pageprops?.wikibase_item).map((p) => [p.title, p.pageprops!.wikibase_item!]));
+    for (const [asked, page] of resolveTitles(batch, r.query?.normalized, r.query?.redirects)) {
+      if (item.has(page)) out.set(page, item.get(page)!);
+    }
+    await sleep(300);
+  }
+  return out;
+}
