@@ -112,3 +112,29 @@ export function inCinemas(release: string | null, now = new Date(), weeks = 8): 
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   return t <= today && today - t <= weeks * 7 * 86400000;
 }
+
+// ---- Books by weekly Wikipedia views --------------------------------------------
+
+type TitleMove = { from: string; to: string };
+
+/**
+ * Wikipedia's query API rewrites titles (normalising "the_hunger games" → "The Hunger Games", following
+ * redirects). Map each title we asked about to the page it ended up on.
+ */
+export function resolveTitles(asked: string[], normalized: TitleMove[] = [], redirects: TitleMove[] = []): Map<string, string> {
+  const norm = new Map(normalized.map((m) => [m.from, m.to]));
+  const redir = new Map(redirects.map((m) => [m.from, m.to]));
+  const out = new Map<string, string>();
+  for (const a of asked) {
+    const n = norm.get(a) ?? a;
+    out.set(a, redir.get(n) ?? n);
+  }
+  return out;
+}
+
+/** Total of a page's daily views (days with no figure yet count as 0). */
+export const sumDays = (days: Record<string, number | null> | undefined) =>
+  Object.values(days ?? {}).reduce<number>((t, v) => t + (v ?? 0), 0);
+
+/** A Wikipedia article title from its URL ("…/wiki/Orbital_(novel)" → "Orbital (novel)"). */
+export const articleFromUrl = (url: string) => decodeURIComponent(url.split('/wiki/')[1] ?? '').replace(/_/g, ' ');

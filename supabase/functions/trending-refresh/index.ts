@@ -6,16 +6,17 @@
 //   played them (so a few superfans can't fill the chart), kept only if MusicBrainz says they're studio albums.
 // Titles are saved in `titles` (like a catalogue add), then each category's list is replaced in one go.
 // If a source is busy or fails, that category keeps yesterday's list.
+// Books are ranked from their own candidate list (task 'book-candidates', 04:47 UTC) by a week of views.
 // Tasks (POST body {task}): 'all' builds the lists (05:17 UTC); 'describe' fetches descriptions for trending
 // titles that lack a fresh one, so they open instantly (05:47); 'retry' redoes 'all' only if the lists weren't
 // updated in the last 20 hours (08:47 and 11:47).
 import { type Category, type Found, fromMusicBrainz, type MbReleaseGroup, WD_TYPES } from '../_shared/catalogue.ts';
 import { admin } from '../_shared/admin.ts';
 import { type DescTitle, fetchDescriptions, isFresh } from '../_shared/descriptions.ts';
-import { fetchJson, flushHealth, mb, sleep, sparql, UA, wdRows } from '../_shared/sources.ts';
+import { enwikiArticles, fetchJson, flushHealth, mb, sleep, sparql, UA, wdRows, wikiViews } from '../_shared/sources.ts';
 import {
   type FilmDate, inCinemas, ukRelease,
-  estimateListeners, lastDays, type ListenRow, mergeListens, type Popularity, sumWikiViews, topPerCategory, type WikiTopDay,
+  articleFromUrl, estimateListeners, lastDays, type ListenRow, mergeListens, type Popularity, sumWikiViews, topPerCategory, type WikiTopDay,
 } from '../_shared/trending.ts';
 
 const KEEP = 50; // per category
@@ -59,6 +60,79 @@ async function fromWikipedia(): Promise<Ranked[]> {
     await sleep(1500);
   }
   return rows.map((f) => ({ ...f, score: views.get(f.wikidata_id!) ?? 0 })).sort((a, b) => b.score - a.score);
+}
+
+// ---- Books: their own candidates, ranked by a week of Wikipedia views ---------------
+
+// Wikipedia's overall most-read list has only a handful of books, so books are ranked from their own list:
+// recent books with an English article (refreshed daily at 04:47), every book in SofaClub (classics, Top 50,
+// books people added), and any book already on the most-read list.
+const BOOK_TYPES = ['Q8261', 'Q7725634', 'Q277759', 'Q725377', 'Q1667921', 'Q12106333']; // novel, literary work, series, graphic novel, novel series, poetry (plain "book" makes the query too slow)
+
+/** The 04:47 run: refresh the saved candidate list. If Wikidata is slow, yesterday's list stays. */
+async function refreshBookCandidates(db: Db, report: Record<string, string | number>) {
+  const since = new Date(Date.now() - 2.5 * 365 * 864e5).toISOString().slice(0, 10);
+  try {
+    const res = await sparql(
+      `SELECT ?item ?article WHERE { VALUES ?t { ${BOOK_TYPES.map((q) => `wd:${q}`).join(' ')} } ?item wdt:P31 ?t; wdt:P577 ?date. FILTER(?date >= "${since}T00:00:00Z"^^xsd:dateTime) ?article schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>. ?item wikibase:sitelinks ?links. } ORDER BY DESC(?links) LIMIT 300`,
+    );
+    const rows = [...new Map(res.results.bindings.map((b) => [b.item.value.split('/').pop()!, articleFromUrl(b.article.value)])).entries()]
+      .filter(([, article]) => article)
+      .map(([wikidata_id, article]) => ({ wikidata_id, article, source: 'recent', updated_at: new Date().toISOString() }));
+    if (rows.length) {
+      const { error } = await db.from('book_candidates').upsert(rows, { onConflict: 'wikidata_id' });
+      if (error) throw new Error(error.message);
+      // Recent books that dropped out of the query for two weeks go.
+      await db.from('book_candidates').delete().eq('source', 'recent').lt('updated_at', new Date(Date.now() - 14 * 864e5).toISOString());
+    }
+    report.recentBooks = rows.length;
+  } catch (e) {
+    report.recentBooks = `kept the saved list (${String(e)})`;
+  }
+  try {
+    // Every book in SofaClub that isn't a candidate yet.
+    const { data: books } = await db.from('titles').select('wikidata_id').eq('category', 'Books').not('wikidata_id', 'is', null).limit(2000);
+    const { data: have } = await db.from('book_candidates').select('wikidata_id');
+    const known = new Set((have ?? []).map((r) => r.wikidata_id));
+    const missing = [...new Set((books ?? []).map((b) => b.wikidata_id as string))].filter((id) => !known.has(id));
+    const articles = await enwikiArticles(missing.slice(0, 500));
+    const rows = [...articles].map(([wikidata_id, article]) => ({ wikidata_id, article, source: 'catalogue', updated_at: new Date().toISOString() }));
+    if (rows.length) await db.from('book_candidates').upsert(rows, { onConflict: 'wikidata_id' });
+    report.catalogueBooks = rows.length;
+  } catch (e) {
+    report.catalogueBooks = `skipped (${String(e)})`;
+  }
+}
+
+/** Rank every book candidate (plus books already on the most-read list) by a week of views. */
+async function booksByViews(db: Db, fromTop: Ranked[]): Promise<Ranked[]> {
+  const { data } = await db.from('book_candidates').select('wikidata_id, article');
+  const article = new Map((data ?? []).map((r) => [r.wikidata_id as string, r.article as string]));
+  const topIds = fromTop.map((r) => r.wikidata_id!).filter((id) => !article.has(id));
+  for (const [id, a] of await enwikiArticles(topIds)) article.set(id, a);
+  if (article.size < 20) throw new Error(`only ${article.size} book candidates`);
+
+  const byArticle = new Map<string, string>(); // article → wikidata id
+  for (const [id, a] of article) byArticle.set(a, id);
+  const views = await wikiViews([...byArticle.keys()]);
+  const ranked = [...views].map(([a, v]) => ({ id: byArticle.get(a)!, views: v })).filter((r) => r.views > 0).sort((x, y) => y.views - x.views);
+
+  // Full details for the leaders (books already on the most-read list are known), keeping only real books.
+  const known = new Map(fromTop.map((r) => [r.wikidata_id!, r]));
+  const lead = ranked.slice(0, KEEP + 20);
+  const need = lead.map((r) => r.id).filter((id) => !known.has(id));
+  const found = new Map<string, Found>();
+  for (let i = 0; i < need.length; i += 50) {
+    for (const f of await wdRows(need.slice(i, i + 50), 6, 3000)) found.set(f.wikidata_id!, f);
+    await sleep(1500);
+  }
+  return lead
+    .map((r) => {
+      const f = known.get(r.id) ?? found.get(r.id);
+      return f && f.category === 'Books' ? { ...f, score: r.views } : null;
+    })
+    .filter((r): r is Ranked => !!r)
+    .slice(0, KEEP);
 }
 
 // ---- In cinemas -----------------------------------------------------------------
@@ -177,7 +251,15 @@ async function replace(
 async function refreshAll(db: Db, report: Record<string, string | number>) {
   const jobs: [string, () => Promise<void>][] = [
     ['wikipedia', async () => {
-      const rows = topPerCategory(await fromWikipedia(), KEEP);
+      let rows = topPerCategory(await fromWikipedia(), KEEP);
+      // Books get their own, fuller ranking; if that fails, the few from the most-read list are used.
+      try {
+        const books = await booksByViews(db, rows.filter((r) => r.category === 'Books'));
+        report.bookCandidatesRanked = books.length;
+        if (books.length >= 5) rows = [...rows.filter((r) => r.category !== 'Books'), ...books];
+      } catch (e) {
+        report.bookCandidatesRanked = `used the most-read list only (${String(e)})`;
+      }
       const ids = await saveTitles(db, rows);
       let cinema = new Map<string, Cinema>();
       try {
@@ -258,6 +340,7 @@ Deno.serve(async (req) => {
   const report: Record<string, string | number> = { ua: UA, task };
   try {
     if (task === 'describe') await describeTrending(db, report);
+    else if (task === 'book-candidates') await refreshBookCandidates(db, report);
     else if (task === 'retry') await retryIfStale(db, report);
     else await refreshAll(db, report);
   } finally {

@@ -1,5 +1,6 @@
 // Network helpers for the outside catalogue sources, shared by the catalogue and trending-refresh functions.
 import { type Found, fromWikidata, labelOf, type WdEntity, wdCreatorIds } from './catalogue.ts';
+import { resolveTitles, sumDays } from './trending.ts';
 
 // Both sources ask for an identifying User-Agent with a way to contact us. Set CATALOGUE_CONTACT
 // (a support email or web page) as a function secret before launch.
@@ -116,3 +117,50 @@ export async function sparql(query: string): Promise<{ results: { bindings: Reco
 // ---- MusicBrainz ------------------------------------------------------------
 
 export const mb = (path: string) => fetchJson(`https://musicbrainz.org/ws/2/${path}${path.includes('?') ? '&' : '?'}fmt=json`);
+
+// ---- English Wikipedia: a week of views for many articles at once ----------
+
+/**
+ * Total views over the last 7 days for each article, 50 articles per request (Wikipedia's own API).
+ * Keys are the titles as given; an article that doesn't exist is left out.
+ */
+export async function wikiViews(titles: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  type Page = { title: string; missing?: boolean; pageviews?: Record<string, number | null> };
+  type Answer = { continue?: Record<string, string>; query?: { pages?: Page[]; normalized?: { from: string; to: string }[]; redirects?: { from: string; to: string }[] } };
+  for (let i = 0; i < titles.length; i += 50) {
+    const batch = titles.slice(i, i + 50);
+    const views = new Map<string, number>();
+    let moves: Answer['query'] = {};
+    // Wikipedia may split a long answer: keep asking ("continue") until every page has its figures.
+    let cont: Record<string, string> | undefined = {};
+    for (let round = 0; cont && round < 6; round++) {
+      const url = 'https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
+        action: 'query', prop: 'pageviews', pvipdays: '7', redirects: '1', titles: batch.join('|'), format: 'json', formatversion: '2', ...cont,
+      });
+      const r = (await fetchJson(url, {}, 3, 2000)) as Answer;
+      if (round === 0) moves = r.query;
+      for (const p of r.query?.pages ?? []) if (!p.missing && p.pageviews) views.set(p.title, (views.get(p.title) ?? 0) + sumDays(p.pageviews));
+      cont = r.continue;
+      if (cont) await sleep(300);
+    }
+    for (const [asked, page] of resolveTitles(batch, moves?.normalized, moves?.redirects)) {
+      if (views.has(page)) out.set(asked, views.get(page)!);
+    }
+    await sleep(500);
+  }
+  return out;
+}
+
+/** English Wikipedia article titles for Wikidata items (50 per request). Items without one are left out. */
+export async function enwikiArticles(ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const r = (await wd({ action: 'wbgetentities', ids: ids.slice(i, i + 50).join('|'), props: 'sitelinks', sitefilter: 'enwiki' }, 4, 2000)) as {
+      entities?: Record<string, { sitelinks?: { enwiki?: { title: string } } }>;
+    };
+    for (const [id, e] of Object.entries(r.entities ?? {})) if (e.sitelinks?.enwiki?.title) out.set(id, e.sitelinks.enwiki.title);
+    await sleep(800);
+  }
+  return out;
+}

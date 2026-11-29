@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types supabase/functions/_shared/test/trending.test.ts
 import assert from 'node:assert/strict';
-import { estimateListeners, inCinemas, lastDays, mergeListens, sumWikiViews, topPerCategory, ukRelease } from '../trending.ts';
+import { articleFromUrl, estimateListeners, inCinemas, lastDays, mergeListens, resolveTitles, sumDays, sumWikiViews, topPerCategory, ukRelease } from '../trending.ts';
 
 let n = 0;
 const t = (name: string, fn: () => void) => { fn(); n++; console.log('ok', name); };
@@ -68,6 +68,28 @@ t('in cinemas: out in the last 8 weeks, not in the future', () => {
   assert.equal(inCinemas('2026-12-18', now), false); // not out yet
   assert.equal(inCinemas('2026-07-17', now), false); // long gone
   assert.equal(inCinemas(null, now), false);
+});
+
+
+t('Book views: asked titles map through normalising and redirects', () => {
+  const m = resolveTitles(
+    ['the_hunger games', 'Atomic Habits', 'Old Title'],
+    [{ from: 'the_hunger games', to: 'The hunger games' }],
+    [{ from: 'The hunger games', to: 'The Hunger Games' }, { from: 'Old Title', to: 'New Title' }],
+  );
+  assert.equal(m.get('the_hunger games'), 'The Hunger Games');
+  assert.equal(m.get('Atomic Habits'), 'Atomic Habits');
+  assert.equal(m.get('Old Title'), 'New Title');
+});
+
+t('Book views: a week adds up, days without a figure count as 0', () => {
+  assert.equal(sumDays({ a: 10, b: null, c: 5 }), 15);
+  assert.equal(sumDays(undefined), 0);
+});
+
+t('Book views: article titles come from Wikipedia links', () => {
+  assert.equal(articleFromUrl('https://en.wikipedia.org/wiki/Orbital_(novel)'), 'Orbital (novel)');
+  assert.equal(articleFromUrl('https://en.wikipedia.org/wiki/Diccionario_de_la_lengua_espa%C3%B1ola'), 'Diccionario de la lengua española');
 });
 
 console.log(`${n} passed`);
