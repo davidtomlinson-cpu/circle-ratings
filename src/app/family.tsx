@@ -1,4 +1,4 @@
-// Family plan: invitation slots. Unused → Share / Copy / New code. Used → name · joined + Remove (two taps).
+// Family plan: invitation slots. Not sent → Share / Copy. Sent → "waiting to be accepted" + Resend. Joined → name + Remove (two taps).
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -7,10 +7,11 @@ import { BackHeader, Btn, Card, H, Page, ProgressBar, Row, T } from '../componen
 import { TIERS } from '../lib/billing';
 import { familyInviteMessage } from '../lib/invites';
 import { friendlyError, supabase } from '../lib/supabase';
+import { ago } from '../data/model';
 import { useApp, useMe } from '../state/store';
 import { c, color, font } from '../theme';
 
-type Slot = { slot: number; code: string; member_id: string | null; member_name: string; joined_at: string | null; places: number; active: boolean };
+type Slot = { slot: number; code: string; member_id: string | null; member_name: string; joined_at: string | null; places: number; active: boolean; sent_at?: string | null };
 
 export default function Family() {
   const s = useApp();
@@ -54,14 +55,27 @@ export default function Family() {
     if (error) s.showError(friendlyError(error));
     await load();
   };
-  const share = async (code: string) => {
-    try { await Share.share({ message: familyInviteMessage(me.first, code, planName) }); } catch { /* sheet unavailable */ }
+  // Remember that this code went out, so the slot shows "waiting to be accepted".
+  const markSent = (slot: number) => {
+    const now = new Date().toISOString();
+    setSlots((l) => l?.map((x) => (x.slot === slot ? { ...x, sent_at: now } : x)) ?? null);
+    // Supabase only sends a request once it is awaited or .then() is called.
+    void supabase.rpc('mark_family_slot_sent', { p_slot: slot }).then(({ error }) => { if (error) void load(); });
+  };
+  const share = async (slot: Slot) => {
+    try {
+      const r = await Share.share({ message: familyInviteMessage(me.first, slot.code, planName) });
+      if (r.action !== Share.dismissedAction) markSent(slot.slot);
+    } catch { /* sheet unavailable */ }
   };
   const copy = async (slot: Slot) => {
     await Clipboard.setStringAsync(familyInviteMessage(me.first, slot.code, planName));
     setCopied(slot.slot);
+    markSent(slot.slot);
     setTimeout(() => setCopied(null), 1800);
   };
+  const status = (x: Slot) =>
+    x.member_id ? `${x.member_name} · joined` : x.sent_at ? `Invite sent ${ago(Date.parse(x.sent_at))} · waiting to be accepted` : 'Not sent yet';
 
   return (
     <Page>
@@ -78,13 +92,13 @@ export default function Family() {
             <Row>
               <View style={{ flex: 1 }}>
                 <T size={14} style={{ fontFamily: font.extrabold, letterSpacing: 1 }} selectable>{x.code}</T>
-                <T size={12} color={c.textMuted}>{x.member_id ? `${x.member_name} · joined` : 'Unused'}</T>
+                <T size={12} color={x.member_id ? color.s300 : x.sent_at ? color.a300 : c.textMuted}>{status(x)}</T>
               </View>
               {x.member_id ? (
                 <Btn small label="Remove" kind="secondary" onPress={() => setConfirm(x.slot)} />
               ) : (
                 <Row gap={6}>
-                  <Btn small label="Share" onPress={() => share(x.code)} />
+                  <Btn small label={x.sent_at ? 'Resend' : 'Share'} onPress={() => share(x)} />
                   <Btn small label={copied === x.slot ? 'Copied' : 'Copy'} kind="secondary" onPress={() => copy(x)} />
                 </Row>
               )}
@@ -102,7 +116,7 @@ export default function Family() {
           </View>
         ))}
       </Card>
-      <T size={12} color={c.textMuted}>Each code works once. Removing someone frees their place and makes a new code. “New code” cancels the old one.</T>
+      <T size={12} color={c.textMuted}>Each code works once. A sent invite stays “waiting” until they accept it. Removing someone frees their place and makes a new code. “New code” cancels the old one.</T>
     </Page>
   );
 }
