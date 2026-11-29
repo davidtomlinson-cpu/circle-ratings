@@ -7,7 +7,7 @@ import { PeriodSwitch, PlanCards } from '../components/PlanPicker';
 import { Btn, Card, Disc, H, Page, Row, T } from '../components/ui';
 import { fmtDay } from '../data/model';
 import {
-  available, buy, loadPlans, PRIVACY_URL, restore, storeName, TERMS_URL, type Period, type Plan, type Tier,
+  available, buy, loadPlans, PRIVACY_URL, restore, storeName, syncWithServer, TERMS_URL, type Period, type Plan, type Tier,
 } from '../lib/billing';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../state/store';
@@ -46,13 +46,15 @@ export default function Plans() {
     setError('');
     const r = await buy(plan, null);
     if (r.ok) {
-      // The server confirms the purchase (sync + webhook). Poll briefly so access appears without a restart.
-      for (let i = 0; i < 6 && !useApp.getState().access?.has_access; i++) {
+      // The server confirms the purchase (sync + webhook). Keep asking for up to ~30 seconds so access
+      // appears without a restart; ask the server to re-check with the store every few tries.
+      for (let i = 0; i < 15 && !useApp.getState().access?.has_access; i++) {
+        if (i > 0 && i % 3 === 0) await syncWithServer();
         await s.refreshAccess();
-        if (!useApp.getState().access?.has_access) await new Promise((res) => setTimeout(res, 1500));
+        if (!useApp.getState().access?.has_access) await new Promise((res) => setTimeout(res, 2000));
       }
       setBusy(false);
-      if (!useApp.getState().access?.has_access) setError('Purchase received. It can take a minute to activate. Pull to refresh or reopen the app.');
+      if (!useApp.getState().access?.has_access) setError('Purchase received. It’s taking longer than usual to activate. Tap Restore purchases below, or close and reopen the app.');
       return;
     }
     setBusy(false);

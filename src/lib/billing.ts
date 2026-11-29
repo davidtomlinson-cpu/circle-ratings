@@ -40,29 +40,42 @@ const KEY = Platform.select({
   android: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY,
 });
 
-let configuredFor: string | null = null;
+let configured = false; // Purchases.configure may only ever be called once per app run
+let currentUser: string | null = null; // the RevenueCat app user id we are logged in as (null = anonymous)
 
 export const available = () => (Platform.OS === 'ios' || Platform.OS === 'android') && !!KEY;
 
-/** Tie RevenueCat to the Supabase user id, so the server can look purchases up by that id. */
+/**
+ * Tie RevenueCat to the Supabase user id, so the server can look purchases up by that id.
+ * Configure once; after that, switching accounts (including after a sign-out) must use logIn, or purchases
+ * land on an anonymous id the server can't find.
+ */
 export async function identify(userId: string | null) {
   if (!available()) return;
   try {
-    if (!configuredFor) {
+    if (!configured) {
       if (!userId) return;
       Purchases.configure({ apiKey: KEY!, appUserID: userId });
-      configuredFor = userId;
-    } else if (userId && userId !== configuredFor) {
+      configured = true;
+      currentUser = userId;
+    } else if (userId && userId !== currentUser) {
       await Purchases.logIn(userId);
-      configuredFor = userId;
-    } else if (!userId) {
+      currentUser = userId;
+    } else if (!userId && currentUser) {
       // Signed out: forget the last user. RevenueCat makes an anonymous id until the next sign-in.
       await Purchases.logOut().catch(() => {});
-      configuredFor = null;
+      currentUser = null;
     }
   } catch {
     // Billing problems must never block the rest of the app.
   }
+}
+
+/** Make sure RevenueCat is on the signed-in user before anything is bought or restored. */
+async function ensureIdentified() {
+  const { data } = await supabase.auth.getSession();
+  const uid = data.session?.user.id ?? null;
+  if (uid && uid !== currentUser) await identify(uid);
 }
 
 const tierOf = (id: string) => (id.toLowerCase().match(/(?:^|_)(individual|family|extended)(?:[_:.]|$)/)?.[1] as Tier | undefined) ?? null;
@@ -78,10 +91,7 @@ export async function loadPlans(): Promise<Plan[]> {
     );
   }
   // Never leave the screen on "Loading plans…" for ever: give the store 20 seconds, then show an error with a retry.
-  if (!configuredFor) {
-    const { data } = await supabase.auth.getSession();
-    await identify(data.session?.user.id ?? null);
-  }
+  await ensureIdentified();
   const offerings = await Promise.race([
     Purchases.getOfferings(),
     new Promise<never>((_, reject) => setTimeout(() => reject(new Error('The store took too long to answer.')), 20000)),
@@ -115,6 +125,7 @@ export async function buy(plan: Plan, currentProductId?: string | null): Promise
   if (!plan.pkg) return { ok: false, cancelled: false, message: 'Subscriptions are bought in the iPhone or Android app.' };
   try {
     // Android needs to be told which subscription is being replaced; iOS handles this within the subscription group.
+    await ensureIdentified();
     const change = Platform.OS === 'android' && currentProductId && currentProductId !== plan.productId
       ? { oldProductIdentifier: currentProductId.split(':')[0] }
       : null;
@@ -131,6 +142,7 @@ export async function buy(plan: Plan, currentProductId?: string | null): Promise
 export async function restore(): Promise<BuyResult> {
   if (!available()) return { ok: false, cancelled: false, message: 'Restore works in the iPhone or Android app.' };
   try {
+    await ensureIdentified();
     await Purchases.restorePurchases();
     await syncWithServer();
     return { ok: true };
