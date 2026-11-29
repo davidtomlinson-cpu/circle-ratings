@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Linking from 'expo-linking';
+import Constants from 'expo-constants';
 
 const KEY = 'pending-invite-code';
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{4}-?[A-HJ-NP-Z2-9]{4}$/;
@@ -18,17 +18,23 @@ export function normaliseFamilyCode(raw: string) {
   return `HEART-${c.slice(0, 4)}-${c.slice(4)}`;
 }
 
-export const familyInviteLink = (code: string) => Linking.createURL('/family-join', { queryParams: { code } });
+// Invite links are ordinary https links so WhatsApp, Messages and email make them tappable.
+// The web page opens the app (sofaclub://…) or offers the download if it isn't installed.
+const WEB = 'https://davidtomlinson-cpu.github.io/circle-ratings';
+const scheme = String(Constants.expoConfig?.scheme ?? 'sofaclub');
+const schemeParam = scheme === 'sofaclub' ? '' : `&s=${scheme}`;
+
+export const familyInviteLink = (code: string) => `${WEB}/f/?c=${encodeURIComponent(code)}${schemeParam}`;
 
 export function familyInviteMessage(name: string, code: string, planName: string) {
-  return `${name} has added you to their SofaClub ${planName}. No payment needed.\n\nOpen this link on your phone: ${familyInviteLink(code)}\nOr in the app, tap “Have a family invitation?” and enter ${code}`;
+  return `${name} has added you to their SofaClub ${planName}. No payment needed.\n\nTap to join: ${familyInviteLink(code)}\nOr in the app, tap “Have a family invitation?” and enter ${code}`;
 }
 
-/** Link that opens the join screen when the app is installed. */
-export const inviteLink = (code: string) => Linking.createURL(`/join/${code}`);
+/** Tappable link to join someone's circle. */
+export const inviteLink = (code: string) => `${WEB}/i/?c=${encodeURIComponent(code)}${schemeParam}`;
 
 export function inviteMessage(name: string, code: string) {
-  return `${name} invited you to their circle on SofaClub, where we rate films, TV, books and albums in hearts.\n\nOpen this link on your phone: ${inviteLink(code)}\nOr enter the code ${code} under Invite → “Have a code?”`;
+  return `${name} invited you to their circle on SofaClub, where we rate films, TV, books and albums in hearts.\n\nTap to join: ${inviteLink(code)}\nOr enter the code ${code} under Invite → “Have a code?”`;
 }
 
 // Remember a code opened while signed out, so we can offer it right after sign-in.
