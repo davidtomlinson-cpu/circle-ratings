@@ -17,10 +17,10 @@ const DAY = 86400000;
 export const isFresh = (c: { summary: string; fetched_at: string; v?: number | null } | null | undefined) =>
   !!c && (c.v ?? 1) >= V && Date.now() - Date.parse(c.fetched_at) < (c.summary ? 30 : 7) * DAY;
 
-/** The article's lead image (poster, cover), if it's on Wikimedia's image server. */
+/** The article's lead image (poster, cover), if it's on Wikimedia's image servers (upload. or thumb.). */
 export function imageOf(s: { thumbnail?: { source?: string } } | null | undefined): string | null {
   const src = s?.thumbnail?.source?.split('?')[0];
-  return src && /^https:\/\/upload\.wikimedia\.org\//.test(src) && src.length <= 500 ? src : null;
+  return src && /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(src) && src.length <= 500 ? src : null;
 }
 
 /** The English Wikipedia article title for each Wikidata item (50 per request). */
