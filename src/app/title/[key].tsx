@@ -1,9 +1,9 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Linking, Pressable, TextInput, View } from 'react-native';
+import { Image, Linking, Pressable, TextInput, View } from 'react-native';
 import { BackHeader, Btn, Card, Disc, H, HeartGlyph, Hearts, Page, Row, T } from '../../components/ui';
 import { item } from '../../data/model';
-import { useDescription } from '../../lib/useDescription';
+import { albumCover, useDescription, whereToWatch } from '../../lib/useDescription';
 import { friendlyError, supabase } from '../../lib/supabase';
 import { useApp, useMe, useTitles } from '../../state/store';
 import { c, color } from '../../theme';
@@ -32,6 +32,12 @@ export default function TitleDetail() {
   const onWant = !!s.want[key];
   const { description, loading: describing } = useDescription(key);
   const [more, setMore] = useState(false);
+  // Poster or cover: Wikipedia's lead image, or for albums without one, the Cover Art Archive. Falls back to the disc.
+  const picture = description?.image ?? (describing ? null : albumCover(key));
+  const [badPicture, setBadPicture] = useState<string | null>(null);
+  const showPicture = !!picture && badPicture !== picture;
+  const square = it.cat === 'Albums';
+  const watchable = it.cat === 'Movies' || it.cat === 'TV shows';
 
   const [circle, setCircle] = useState<CircleRating[]>([]);
   const [everyone, setEveryone] = useState<number | null>(null);
@@ -84,7 +90,19 @@ export default function TitleDetail() {
     <Page>
       <BackHeader title={it.kind} />
       <View style={{ alignItems: 'center', gap: 8 }}>
-        <Disc size={150} bg={it.coverBg} fg={it.coverFg} label={it.initial} />
+        {showPicture ? (
+          <Image
+            source={{ uri: picture }}
+            onError={() => setBadPicture(picture)}
+            resizeMode="cover"
+            accessibilityIgnoresInvertColors
+            accessible
+            accessibilityLabel={`${square ? 'Cover' : 'Poster'} for ${it.title}`}
+            style={{ width: square ? 170 : 150, height: square ? 170 : 222, borderRadius: 16, backgroundColor: it.coverBg }}
+          />
+        ) : (
+          <Disc size={150} bg={it.coverBg} fg={it.coverFg} label={it.initial} />
+        )}
         <H size={28} center>{it.title}</H>
         <T size={13} color={c.textSoft} center>{it.sub}</T>
         {!!it.rank && (
@@ -94,7 +112,7 @@ export default function TitleDetail() {
         )}
       </View>
 
-      {description ? (
+      {description?.summary ? (
         <Card style={{ gap: 8, padding: 16 }}>
           <Pressable onPress={() => setMore((m) => !m)} accessibilityRole="button" accessibilityHint={more ? 'Shows less' : 'Shows the full description'}>
             <T size={14} color={c.textSoft} numberOfLines={more ? undefined : 4}>{description.summary}</T>
@@ -123,6 +141,18 @@ export default function TitleDetail() {
         )}
         <Btn label={mine ? 'Change rating' : 'Rate it'} onPress={() => s.openSheet(key)} style={{ flex: 1 }} small />
       </Row>
+
+      {watchable && it.title !== 'Loading…' && (
+        <Pressable
+          onPress={() => void Linking.openURL(whereToWatch(it.title))}
+          accessibilityRole="link"
+          accessibilityHint="Opens JustWatch, which lists the UK services showing it"
+          style={{ alignItems: 'center', paddingVertical: 4 }}
+        >
+          <T size={14} weight="bold" color={c.link}>Where to watch in the UK ›</T>
+          <T size={11} color={c.textMuted}>Netflix, Prime Video, iPlayer and more, via JustWatch</T>
+        </Pressable>
+      )}
 
       <View style={{ gap: 6 }}>
         <H size={20}>Your circle</H>

@@ -7,12 +7,21 @@ import { Busy, fetchJson, mb, sleep, wdEntities } from './sources.ts';
 
 type Db = ReturnType<typeof admin>;
 export type DescTitle = { id: number; wikidata_id: string | null; musicbrainz_id: string | null };
-export type Description = { summary: string | null; url: string | null };
+export type Description = { summary: string | null; url: string | null; image: string | null };
+
+/** Rows saved since pictures were added. Older rows are fetched once more to pick up their picture. */
+const V = 2;
 
 const DAY = 86400000;
 /** Cached descriptions are kept 30 days; "nothing found" is rechecked after 7. */
-export const isFresh = (c: { summary: string; fetched_at: string } | null | undefined) =>
-  !!c && Date.now() - Date.parse(c.fetched_at) < (c.summary ? 30 : 7) * DAY;
+export const isFresh = (c: { summary: string; fetched_at: string; v?: number | null } | null | undefined) =>
+  !!c && (c.v ?? 1) >= V && Date.now() - Date.parse(c.fetched_at) < (c.summary ? 30 : 7) * DAY;
+
+/** The article's lead image (poster, cover), if it's on Wikimedia's image server. */
+export function imageOf(s: { thumbnail?: { source?: string } } | null | undefined): string | null {
+  const src = s?.thumbnail?.source?.split('?')[0];
+  return src && /^https:\/\/upload\.wikimedia\.org\//.test(src) && src.length <= 500 ? src : null;
+}
 
 /** The English Wikipedia article title for each Wikidata item (50 per request). */
 async function enwikiTitles(qs: string[]): Promise<Map<string, string>> {
@@ -28,15 +37,15 @@ async function enwikiTitles(qs: string[]): Promise<Map<string, string>> {
   return out;
 }
 
-/** Wikipedia's summary for one article, trimmed for the app; null if missing or a disambiguation page. */
+/** Wikipedia's summary (and lead image) for one article, trimmed for the app; null if missing or a disambiguation page. */
 async function summary(article: string): Promise<Description | null> {
   const page = encodeURIComponent(article.replace(/ /g, '_'));
   const s = (await fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${page}`).catch((e) => {
     if (e instanceof Busy) throw e;
     return null; // missing or renamed page: treat as no description
-  })) as { type?: string; extract?: string; content_urls?: { desktop?: { page?: string } } } | null;
+  })) as { type?: string; extract?: string; content_urls?: { desktop?: { page?: string } }; thumbnail?: { source?: string } } | null;
   if (!s || s.type === 'disambiguation' || !s.extract) return null;
-  return { summary: shortSummary(s.extract), url: s.content_urls?.desktop?.page ?? `https://en.wikipedia.org/wiki/${page}` };
+  return { summary: shortSummary(s.extract), url: s.content_urls?.desktop?.page ?? `https://en.wikipedia.org/wiki/${page}`, image: imageOf(s) };
 }
 
 /**
@@ -53,7 +62,9 @@ export async function fetchDescriptions(db: Db, titles: DescTitle[], deadline = 
     await sleep(busyRun >= 3 ? 5000 : 1500);
   };
   const save = (id: number, d: Description | null) =>
-    db.from('title_descriptions').upsert({ title_id: id, summary: d?.summary ?? '', url: d?.url ?? null, fetched_at: new Date().toISOString() });
+    db.from('title_descriptions').upsert({
+      title_id: id, summary: d?.summary ?? '', url: d?.url ?? null, image_url: d?.image ?? null, v: V, fetched_at: new Date().toISOString(),
+    });
 
   // Wikidata item for every title we can work out (albums through MusicBrainz, gently).
   const q = new Map<number, string>(); // title id → Wikidata item
@@ -113,15 +124,15 @@ export async function fetchDescriptions(db: Db, titles: DescTitle[], deadline = 
 
 /** One title's description, from the cache if fresh, otherwise fetched now (stale cache beats nothing). */
 export async function describeTitle(db: Db, t: DescTitle): Promise<{ status: number; body: Description | { error: string } }> {
-  const { data: c } = await db.from('title_descriptions').select('summary, url, fetched_at').eq('title_id', t.id).maybeSingle();
-  const cached = c && { summary: c.summary || null, url: c.url };
+  const { data: c } = await db.from('title_descriptions').select('summary, url, image_url, v, fetched_at').eq('title_id', t.id).maybeSingle();
+  const cached = c && { summary: c.summary || null, url: c.url, image: c.image_url ?? null };
   if (isFresh(c)) return { status: 200, body: cached! };
   try {
     const saved = await fetchDescriptions(db, [t]);
     // Nothing saved means the sources were busy: say so (the app tries again later) rather than "no description".
     if (!saved) return cached ? { status: 200, body: cached } : { status: 503, body: { error: 'catalogue_busy' } };
-    const { data: n } = await db.from('title_descriptions').select('summary, url').eq('title_id', t.id).maybeSingle();
-    return { status: 200, body: { summary: n?.summary || null, url: n?.url ?? null } };
+    const { data: n } = await db.from('title_descriptions').select('summary, url, image_url').eq('title_id', t.id).maybeSingle();
+    return { status: 200, body: { summary: n?.summary || null, url: n?.url ?? null, image: n?.image_url ?? null } };
   } catch (e) {
     if (cached) return { status: 200, body: cached };
     return { status: e instanceof Busy ? 503 : 502, body: { error: e instanceof Busy ? 'catalogue_busy' : 'catalogue_error' } };

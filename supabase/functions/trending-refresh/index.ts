@@ -304,9 +304,10 @@ async function refreshAll(db: Db, report: Record<string, string | number>) {
 /** Descriptions for trending titles that lack a fresh one (the 05:47 run). Stops before the time limit. */
 async function describeTrending(db: Db, report: Record<string, string | number>) {
   const { data: rows } = await db.from('world_trending')
-    .select('rank, titles!inner(id, wikidata_id, musicbrainz_id, title_descriptions(summary, fetched_at))')
+    .select('rank, titles!inner(id, wikidata_id, musicbrainz_id, title_descriptions(summary, fetched_at, v))')
     .order('rank');
-  type Row = { titles: DescTitle & { title_descriptions: { summary: string; fetched_at: string } | { summary: string; fetched_at: string }[] | null } };
+  type D = { summary: string; fetched_at: string; v: number };
+  type Row = { titles: DescTitle & { title_descriptions: D | D[] | null } };
   const seen = new Set<number>();
   const todo = ((rows ?? []) as unknown as Row[])
     .map((r) => r.titles)

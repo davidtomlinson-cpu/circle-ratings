@@ -1,7 +1,7 @@
 // Catalogue search and add, for signed-in users.
 //   POST { action: 'search', q, category? } -> { results, busy }
 //   POST { action: 'add', key }             -> { title }
-//   POST { action: 'describe', key }        -> { summary, url }  (opening of the Wikipedia article, cached 30 days)
+//   POST { action: 'describe', key }        -> { summary, url, image }  (opening of the Wikipedia article and its lead image, cached 30 days)
 // Films, TV and books come from Wikidata, albums from MusicBrainz (both CC0, so we can store them).
 // Titles are only ever written here, with the service role, after re-reading them at the source:
 // the app can't invent or alter catalogue entries.
