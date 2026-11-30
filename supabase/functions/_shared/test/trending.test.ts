@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types supabase/functions/_shared/test/trending.test.ts
 import assert from 'node:assert/strict';
-import { articleFromUrl, estimateListeners, inCinemas, lastDays, mergeListens, resolveTitles, sumDays, sumWikiViews, topPerCategory, ukRelease, viewLift } from '../trending.ts';
+import { articleFromUrl, estimateListeners, inCinemas, lastDays, mergeListens, resolveTitles, sumDays, sumWikiViews, topPerCategory, ukRelease, viewLift, blendCharts, cleanChartTitle, sameBook, surnames } from '../trending.ts';
 
 let n = 0;
 const t = (name: string, fn: () => void) => { fn(); n++; console.log('ok', name); };
@@ -102,6 +102,36 @@ t('book trending: lift compares this week with a usual week', () => {
   const steady: Record<string, number | null> = { '2026-11-01': 500, '2026-11-02': null, '2026-11-03': 500 };
   assert.equal(viewLift(steady, 1).lift, 2); // null counts as 0, so the usual day is 250
   assert.equal(viewLift(undefined).last, 0);
+});
+
+t('book charts: Apple titles cleaned', () => {
+  assert.equal(cleanChartTitle('Sunrise on the Reaping (A Hunger Games Novel)'), 'Sunrise on the Reaping');
+  assert.equal(cleanChartTitle('The Hunger Games (Hunger Games, Book One)'), 'The Hunger Games');
+  assert.equal(cleanChartTitle('Pachinko (National Book Award Finalist)'), 'Pachinko');
+  assert.equal(cleanChartTitle('Nightshade: A Novel'), 'Nightshade');
+  assert.equal(cleanChartTitle('Tom Clancy The Coldest War'), 'Tom Clancy The Coldest War');
+  assert.equal(cleanChartTitle('(Untitled)'), '(Untitled)');
+});
+
+t('book charts: matched to the right Wikidata book', () => {
+  assert.deepEqual(surnames('Lee Child & Andrew Child'), ['child', 'child']);
+  assert.deepEqual(surnames('James Patterson & Nancy Allen'), ['patterson', 'allen']);
+  const chart = { title: 'Sunrise on the Reaping (A Hunger Games Novel)', author: 'Suzanne Collins' };
+  assert.equal(sameBook(chart, { title: 'Sunrise on the Reaping', creator: 'Suzanne Collins' }), true);
+  assert.equal(sameBook(chart, { title: 'Sunrise on the Reaping', creator: 'Someone Else' }), false); // same name, other author
+  assert.equal(sameBook({ title: 'Odyssey', author: 'Stephen Fry' }, { title: 'Odyssey', creator: 'Homer' }), false);
+  assert.equal(sameBook({ title: 'Chain Reaction', author: 'Lee Child & Andrew Child' }, { title: 'Chain Reaction', creator: 'Andrew Child, Lee Child' }), true);
+  assert.equal(sameBook({ title: 'Les Misérables', author: 'Victor Hugo' }, { title: 'Les Miserables', creator: 'Victor Hugo' }), true);
+});
+
+t('book charts: UK first, books on both charts tagged with both', () => {
+  const b = blendCharts([
+    { title_id: 1, market: 'UK', rank: 1 }, { title_id: 2, market: 'UK', rank: 2 }, { title_id: 3, market: 'UK', rank: 3 },
+    { title_id: 9, market: 'US', rank: 1 }, { title_id: 3, market: 'US', rank: 2 },
+  ]);
+  assert.deepEqual(b.map((x) => x.title_id), [1, 9, 2, 3]);
+  assert.deepEqual(b.find((x) => x.title_id === 3), { title_id: 3, chart_uk: 3, chart_us: 2, score: 4 });
+  assert.equal(blendCharts([{ title_id: 1, market: 'US', rank: 1 }, { title_id: 2, market: 'UK', rank: 1 }])[0].title_id, 2);
 });
 
 console.log(`${n} passed`);

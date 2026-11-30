@@ -127,6 +127,11 @@ async function search(db: Db, q: string, category: Category | null) {
 }
 
 async function add(db: Db, key: string) {
+  // Books from the sales charts with no Wikidata entry ('ap:<Apple id>') are made by the trending job only.
+  if (/^ap:[0-9]{1,20}$/.test(key)) {
+    const { data } = await db.from('titles').select('id, key, category, title, creator, year, source').eq('key', key).maybeSingle();
+    return data ? { status: 200, body: { title: data } } : { status: 404, body: { error: 'not_found' } };
+  }
   const parsed = parseKey(key);
   if (!parsed) return { status: 400, body: { error: 'bad_key' } };
   const col = parsed.source === 'wikidata' ? 'wikidata_id' : 'musicbrainz_id';

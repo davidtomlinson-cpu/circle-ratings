@@ -6,12 +6,15 @@ import { useApp, type TitleRow } from '../state/store';
 import { supabase } from './supabase';
 
 export type WorldRow = {
-  key: string; rank: number; previousRank: number | null; score: number; source: 'wikipedia' | 'listenbrainz'; releaseDate: string | null;
+  key: string; rank: number; previousRank: number | null; score: number; source: 'wikipedia' | 'listenbrainz' | 'apple-books';
+  releaseDate: string | null;
+  /** Books: place in the Apple Books top-paid chart in each country, if on it. */
+  chartUk: number | null; chartUs: number | null;
 };
 
 /**
- * Trending in the wider world this week, refreshed daily on the server:
- * films, TV and books by English Wikipedia page views, albums by estimated ListenBrainz listeners.
+ * Trending in the wider world this week, refreshed daily on the server: films and TV by English Wikipedia
+ * page views, books by the UK and US Apple Books bestseller charts, albums by estimated ListenBrainz listeners.
  */
 /** `inCinemas`: only trending films released in UK cinemas in the last 8 weeks (not streaming-only). */
 export function useWorldTrending(cat: Cat | 'All' = 'All', limit = 30, inCinemas = false) {
@@ -34,11 +37,17 @@ export function useWorldTrending(cat: Cat | 'All' = 'All', limit = 30, inCinemas
     setLoading(false);
     setError(!!e);
     if (!data) return;
-    const list = data as (Omit<TitleRow, 'source'> & { rank: number; previous_rank: number | null; score: number; source: WorldRow['source']; release_date: string | null; updated_at: string })[];
+    const list = data as (Omit<TitleRow, 'source'> & {
+      rank: number; previous_rank: number | null; score: number; source: WorldRow['source']; release_date: string | null; updated_at: string;
+      chart_uk?: number | null; chart_us?: number | null;
+    })[];
     learnTitles(list.map((r) => ({ id: r.id, key: r.key, category: r.category, title: r.title, creator: r.creator, year: r.year, source: r.key.includes(':') ? 'catalogue' : 'static' })));
     setUpdatedAt(list.reduce<string | null>((a, r) => (!a || r.updated_at > a ? r.updated_at : a), null));
     shown.current = `${cat}|${limit}|${inCinemas}`;
-    setRows(list.map((r) => ({ key: r.key, rank: r.rank, previousRank: r.previous_rank, score: Number(r.score), source: r.source, releaseDate: r.release_date })));
+    setRows(list.map((r) => ({
+      key: r.key, rank: r.rank, previousRank: r.previous_rank, score: Number(r.score), source: r.source, releaseDate: r.release_date,
+      chartUk: r.chart_uk ?? null, chartUs: r.chart_us ?? null,
+    })));
   }, [cat, limit, inCinemas, learnTitles]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
@@ -60,9 +69,14 @@ export function worldMovement(r: WorldRow): string {
 const compact = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
 
-/** "1.2M Wikipedia views" or "about 640 listeners". */
+/** Which bestseller charts a book is on, for its tags: ['UK', 'US'], ['UK'] ... */
+export const chartMarkets = (r: WorldRow) => [r.chartUk != null && 'UK', r.chartUs != null && 'US'].filter((m): m is string => !!m);
+
+/** "1.2M Wikipedia views", "about 640 listeners" or, for books, "No. 2 in the UK · No. 5 in the US". */
 export const worldScore = (r: WorldRow) =>
-  r.source === 'wikipedia' ? `${compact(r.score)} Wikipedia views` : `about ${compact(r.score)} listeners on ListenBrainz`;
+  r.source === 'apple-books'
+    ? [r.chartUk != null && `No. ${r.chartUk} in the UK`, r.chartUs != null && `No. ${r.chartUs} in the US`].filter(Boolean).join(' · ')
+    : r.source === 'wikipedia' ? `${compact(r.score)} Wikipedia views` : `about ${compact(r.score)} listeners on ListenBrainz`;
 
 /** "Out since 13 Nov" for the cinema list. */
 export const releasedLine = (r: WorldRow) =>

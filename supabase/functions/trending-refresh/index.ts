@@ -1,26 +1,28 @@
 // Builds "Trending this week" from outside the app, once a day (pg_cron → pg_net → here).
-//   Films, TV and books: the most-read English Wikipedia articles over the last 7 days, kept only if
-//   Wikidata says they're a film, series or book. Films out in UK cinemas in the last 8 weeks (and not
+//   Films and TV: the most-read English Wikipedia articles over the last 7 days, kept only if
+//   Wikidata says they're a film or series. Films out in UK cinemas in the last 8 weeks (and not
 //   distributed by a streaming service) are also marked "in cinemas".
 //   Albums: ListenBrainz's most-played albums this week, re-ranked by an estimate of how many different people
 //   played them (so a few superfans can't fill the chart), kept only if MusicBrainz says they're studio albums.
 // Titles are saved in `titles` (like a catalogue add), then each category's list is replaced in one go.
 // If a source is busy or fails, that category keeps yesterday's list.
-// Books are ranked from their own candidate list (task 'book-candidates', 04:47 UTC) by a week of views.
-// Tasks (POST body {task}): 'all' builds the lists (05:17 UTC); 'describe' fetches descriptions for trending
+// Books come from what people are buying: Apple Books' top-paid charts for the UK and the US (task 'book-charts',
+// 04:47 UTC), blended UK first and tagged with each book's chart places.
+// Tasks (POST body {task}): 'all' builds the film, TV and album lists (05:17 UTC); 'describe' fetches descriptions for trending
 // titles that lack a fresh one, so they open instantly (05:47); 'retry' redoes 'all' only if the lists weren't
 // updated in the last 20 hours (08:47 and 11:47).
-import { type Category, type Found, fromMusicBrainz, type MbReleaseGroup, WD_TYPES } from '../_shared/catalogue.ts';
+import { type Category, cirrusQuery, type Found, fromMusicBrainz, type MbReleaseGroup, WD_TYPES } from '../_shared/catalogue.ts';
 import { admin } from '../_shared/admin.ts';
 import { type DescTitle, fetchDescriptions, isFresh } from '../_shared/descriptions.ts';
-import { categoryArticles, enwikiArticles, notOneBook, wikiHistory, fetchJson, flushHealth, mb, sleep, sparql, UA, wdRows, wikidataForArticles, wikiViews } from '../_shared/sources.ts';
+import { fetchJson, flushHealth, mb, notOneBook, sleep, sparql, UA, wd, wdRows } from '../_shared/sources.ts';
 import {
   type FilmDate, inCinemas, ukRelease,
-  estimateListeners, lastDays, type ListenRow, mergeListens, type Popularity, sumWikiViews, topPerCategory, viewLift, type WikiTopDay,
+  blendCharts, type ChartPlace, cleanChartTitle, sameBook,
+  estimateListeners, lastDays, type ListenRow, mergeListens, type Popularity, sumWikiViews, topPerCategory, type WikiTopDay,
 } from '../_shared/trending.ts';
 
 const KEEP = 50; // per category
-const RECENT_BOOKS = 150; // most-read recent books kept as candidates each day
+const CHART_SIZE = 50; // books taken from each country's chart
 const CANDIDATES = 500; // most-read articles to check each day
 
 type Db = ReturnType<typeof admin>;
@@ -63,103 +65,136 @@ async function fromWikipedia(): Promise<Ranked[]> {
   return rows.map((f) => ({ ...f, score: views.get(f.wikidata_id!) ?? 0 })).sort((a, b) => b.score - a.score);
 }
 
-// ---- Books: their own candidates, ranked by a week of Wikipedia views ---------------
+// ---- Books: Apple Books top-paid charts, UK and US ------------------------------
 
-// Wikipedia's overall most-read list has only a handful of books, so books are ranked from their own list:
-// this year's and the last two years' novels and non-fiction (refreshed daily at 04:47), every book in SofaClub (classics, Top 50,
-// books people added), and any book already on the most-read list.
-/**
- * The 04:47 run: refresh the saved candidate list from Wikipedia's year categories ("2026 novels",
- * "2025 non-fiction books" ...): light, reliable lookups. If Wikipedia is busy, the saved list stays.
- */
-async function refreshBookCandidates(db: Db, report: Record<string, string | number>) {
-  const year = new Date().getUTCFullYear();
-  const cats = [year, year - 1, year - 2].flatMap((y) => [`${y} novels`, `${y} non-fiction books`]);
-  try {
-    const titles = new Set<string>();
-    for (const c of cats) for (const t of await categoryArticles(c)) titles.add(t);
-    // Keep the 150 most-read of them as candidates, so the 05:17 ranking stays quick.
-    const views = await wikiViews([...titles]);
-    const leaders = [...views].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, RECENT_BOOKS).map(([t]) => t);
-    const items = await wikidataForArticles(leaders);
-    const now = new Date().toISOString();
-    const rows = [...new Map([...items].map(([article, wikidata_id]) => [wikidata_id, article])).entries()]
-      .map(([wikidata_id, article]) => ({ wikidata_id, article, source: 'recent', updated_at: now }));
-    if (rows.length < 20) throw new Error(`only ${rows.length} recent books found`);
-    const { error } = await db.from('book_candidates').upsert(rows, { onConflict: 'wikidata_id' });
-    if (error) throw new Error(error.message);
-    // Recent books that are no longer among the leaders go.
-    await db.from('book_candidates').delete().eq('source', 'recent').lt('updated_at', now);
-    report.recentChecked = titles.size;
-    report.recentBooks = rows.length;
-  } catch (e) {
-    report.recentBooks = `kept the saved list (${String(e)})`;
-  }
-  try {
-    // Every book in SofaClub that isn't a candidate yet.
-    const { data: books } = await db.from('titles').select('wikidata_id').eq('category', 'Books').not('wikidata_id', 'is', null).limit(2000);
-    const { data: have } = await db.from('book_candidates').select('wikidata_id');
-    const known = new Set((have ?? []).map((r) => r.wikidata_id));
-    const missing = [...new Set((books ?? []).map((b) => b.wikidata_id as string))].filter((id) => !known.has(id));
-    const articles = await enwikiArticles(missing.slice(0, 500));
-    const rows = [...articles].map(([wikidata_id, article]) => ({ wikidata_id, article, source: 'catalogue', updated_at: new Date().toISOString() }));
-    if (rows.length) await db.from('book_candidates').upsert(rows, { onConflict: 'wikidata_id' });
-    report.catalogueBooks = rows.length;
-  } catch (e) {
-    report.catalogueBooks = `skipped (${String(e)})`;
-  }
+type ChartBook = { apple_id: string; title: string; author: string; release_date: string | null };
+
+/** One country's Apple Books top-paid chart (ebooks people bought today), in order. */
+async function appleChart(country: 'gb' | 'us'): Promise<ChartBook[]> {
+  const r = (await fetchJson(`https://rss.applemarketingtools.com/api/v2/${country}/books/top-paid/${CHART_SIZE}/books.json`, {}, 3, 3000)) as {
+    feed?: { results?: { id?: string; name?: string; artistName?: string; releaseDate?: string }[] };
+  };
+  const books = (r.feed?.results ?? [])
+    .filter((b) => /^[0-9]{1,20}$/.test(b.id ?? '') && b.name)
+    .map((b) => ({
+      apple_id: b.id!, title: b.name!.slice(0, 300), author: (b.artistName ?? '').slice(0, 300),
+      release_date: /^\d{4}-\d{2}-\d{2}$/.test(b.releaseDate ?? '') ? b.releaseDate! : null,
+    }));
+  if (books.length < 10) throw new Error(`the ${country.toUpperCase()} chart had only ${books.length} books`);
+  return books;
 }
 
-const SPIKE = 2; // an older book joins the list only while this week's readers are at least twice its usual
-const SPIKE_MIN_VIEWS = 1000; // ...and enough people to matter
-
 /**
- * Rank book candidates by a week of views. Single books only. Books from the last three years always count;
- * older ones (classics, Top 50, books people added) only while they're spiking, so the list shows what is
- * being read about now rather than the classics students look up every week.
+ * Which Wikidata book each chart book is, checked once and remembered (rechecked after 30 days): a full-text
+ * search for the title among books, then the same title and an author in common. Series and short stories
+ * never match. Books with no match keep a title of their own.
  */
-async function booksByViews(db: Db, fromTop: Ranked[], report: Record<string, string | number>): Promise<Ranked[]> {
-  const { data } = await db.from('book_candidates').select('wikidata_id, article, source');
-  const article = new Map((data ?? []).map((r) => [r.wikidata_id as string, r.article as string]));
-  const thisYear = new Date().getUTCFullYear();
-  const recent = new Set((data ?? []).filter((r) => r.source === 'recent').map((r) => r.wikidata_id as string));
-  for (const r of fromTop) if (Number(r.year) >= thisYear - 2) recent.add(r.wikidata_id!);
-  const topIds = fromTop.map((r) => r.wikidata_id!).filter((id) => !article.has(id));
-  for (const [id, a] of await enwikiArticles(topIds)) article.set(id, a);
-  if (article.size < 20) throw new Error(`only ${article.size} book candidates`);
+async function matchChartBooks(db: Db, books: ChartBook[], report: Record<string, string | number>): Promise<Map<string, string | null>> {
+  const ids = [...new Set(books.map((b) => b.apple_id))];
+  const { data } = await db.from('book_chart_matches').select('apple_id, wikidata_id, checked_at').in('apple_id', ids);
+  const out = new Map<string, string | null>();
+  const month = Date.now() - 30 * 86400000;
+  for (const m of data ?? []) if (Date.parse(m.checked_at) > month) out.set(m.apple_id, m.wikidata_id);
+  const todo = ids.map((id) => books.find((b) => b.apple_id === id)!).filter((b) => !out.has(b.apple_id));
+  report.chartBooksChecked = todo.length;
+  if (!todo.length) return out;
 
-  const byArticle = new Map<string, string>(); // article → wikidata id
-  for (const [id, a] of article) byArticle.set(a, id);
-  const views = await wikiViews([...byArticle.keys()]);
-  // Older books with a busy week: compare it with their usual week.
-  const older = [...views].filter(([a, v]) => !recent.has(byArticle.get(a)!) && v >= SPIKE_MIN_VIEWS).map(([a]) => a);
-  const spiking = new Set<string>();
-  for (const [a, days] of await wikiHistory(older, 60)) if (viewLift(days).lift >= SPIKE) spiking.add(byArticle.get(a)!);
-  report.booksSpiking = spiking.size;
-  const ranked = [...views]
-    .map(([a, v]) => ({ id: byArticle.get(a)!, views: v }))
-    .filter((r) => r.views > 0 && (recent.has(r.id) || spiking.has(r.id)))
-    .sort((x, y) => y.views - x.views);
-
-  // Full details for the leaders (books already on the most-read list are known), keeping only real books.
-  const known = new Map(fromTop.map((r) => [r.wikidata_id!, r]));
-  const lead = ranked.slice(0, KEEP + 30); // spare places for any that aren't single books
-  const need = lead.map((r) => r.id).filter((id) => !known.has(id));
-  const found = new Map<string, Found>();
-  for (let i = 0; i < need.length; i += 50) {
-    for (const f of await wdRows(need.slice(i, i + 50), 6, 3000)) found.set(f.wikidata_id!, f);
-    await sleep(1500);
+  // Up to 5 Wikidata books per title, then their details in batches of 50.
+  const candidates = new Map<string, string[]>();
+  for (const b of todo) {
+    const q = cirrusQuery(cleanChartTitle(b.title), 'Books');
+    if (!q) continue;
+    const r = (await wd({ action: 'query', list: 'search', srsearch: q, srlimit: '5', srprop: '', srnamespace: '0' }, 4, 2000)) as {
+      query?: { search?: { title: string }[] };
+    };
+    candidates.set(b.apple_id, (r.query?.search ?? []).map((x) => x.title).filter((t) => /^Q\d+$/.test(t)));
+    await sleep(250);
   }
-  const books = lead
-    .map((r) => {
-      const f = known.get(r.id) ?? found.get(r.id);
-      return f && f.category === 'Books' ? { ...f, score: r.views } : null;
-    })
-    .filter((r): r is Ranked => !!r);
-  // Leave out series, franchises and short stories ("James Bond", an Asimov story in the news).
-  const skip = await notOneBook(books.map((b) => b.wikidata_id!));
-  if (skip.size) report.booksSkipped = books.filter((b) => skip.has(b.wikidata_id!)).map((b) => b.title).join(', ');
-  return books.filter((b) => !skip.has(b.wikidata_id!)).slice(0, KEEP);
+  const all = [...new Set([...candidates.values()].flat())];
+  const found = new Map<string, Found>();
+  for (let i = 0; i < all.length; i += 50) {
+    for (const f of await wdRows(all.slice(i, i + 50), 6, 3000)) found.set(f.wikidata_id!, f);
+    await sleep(800);
+  }
+  const notSingle = await notOneBook([...found.keys()]);
+  const now = new Date().toISOString();
+  const rows = todo.map((b) => {
+    const hit = (candidates.get(b.apple_id) ?? []).find((q) => {
+      const f = found.get(q);
+      return f && f.category === 'Books' && !notSingle.has(q) && sameBook(b, f);
+    });
+    out.set(b.apple_id, hit ?? null);
+    return { apple_id: b.apple_id, wikidata_id: hit ?? null, checked_at: now };
+  });
+  const { error } = await db.from('book_chart_matches').upsert(rows, { onConflict: 'apple_id' });
+  if (error) throw new Error(`saving matches: ${error.message}`);
+  report.chartBooksMatched = rows.filter((r) => r.wikidata_id).length;
+  return out;
+}
+
+/** The title row for each chart book: its Wikidata book if matched, otherwise one of its own ('ap:<Apple id>'). */
+async function chartTitleIds(db: Db, books: ChartBook[], match: Map<string, string | null>): Promise<Map<string, number>> {
+  const out = new Map<string, number>(); // Apple id -> title id
+  const wdIds = [...new Set([...match.values()].filter((q): q is string => !!q))];
+  if (wdIds.length) {
+    const have = async () => (await db.from('titles').select('id, wikidata_id').in('wikidata_id', wdIds)).data ?? [];
+    let rows = await have();
+    const missing = wdIds.filter((q) => !rows.some((r) => r.wikidata_id === q));
+    if (missing.length) {
+      const add: Found[] = [];
+      for (let i = 0; i < missing.length; i += 50) add.push(...(await wdRows(missing.slice(i, i + 50), 6, 3000)));
+      const { error } = await db.from('titles').upsert(
+        add.map((f) => ({ key: f.key, category: f.category, title: f.title, creator: f.creator, year: f.year, source: f.source, wikidata_id: f.wikidata_id, popularity: f.popularity })),
+        { onConflict: 'key', ignoreDuplicates: true },
+      );
+      if (error) throw new Error(`saving titles: ${error.message}`);
+      rows = await have();
+    }
+    const byQ = new Map(rows.map((r) => [r.wikidata_id as string, r.id as number]));
+    for (const b of books) { const q = match.get(b.apple_id); if (q && byQ.has(q)) out.set(b.apple_id, byQ.get(q)!); }
+  }
+  const own = books.filter((b) => !out.has(b.apple_id));
+  if (own.length) {
+    const keys = [...new Set(own.map((b) => `ap:${b.apple_id}`))];
+    const { error } = await db.from('titles').upsert(
+      [...new Map(own.map((b) => [b.apple_id, b])).values()].map((b) => ({
+        key: `ap:${b.apple_id}`, category: 'Books', title: cleanChartTitle(b.title).slice(0, 200), creator: b.author.slice(0, 200),
+        year: b.release_date?.slice(0, 4) ?? '', source: 'chart', popularity: 0,
+      })),
+      { onConflict: 'key', ignoreDuplicates: true },
+    );
+    if (error) throw new Error(`saving chart titles: ${error.message}`);
+    const { data } = await db.from('titles').select('id, key').in('key', keys);
+    const byKey = new Map((data ?? []).map((r) => [r.key as string, r.id as number]));
+    for (const b of own) { const id = byKey.get(`ap:${b.apple_id}`); if (id) out.set(b.apple_id, id); }
+  }
+  return out;
+}
+
+/** The 04:47 run: today's UK and US charts become the Books list. If either chart fails, yesterday's list stays. */
+async function refreshBookCharts(db: Db, report: Record<string, string | number>) {
+  try {
+    const [uk, us] = [await appleChart('gb'), await appleChart('us')];
+    const match = await matchChartBooks(db, [...uk, ...us], report);
+    const ids = await chartTitleIds(db, [...uk, ...us], match);
+    const now = new Date().toISOString();
+    const entries = [
+      ...uk.map((b, i) => ({ ...b, market: 'UK', rank: i + 1 })),
+      ...us.map((b, i) => ({ ...b, market: 'US', rank: i + 1 })),
+    ].map((e) => ({ ...e, title_id: ids.get(e.apple_id) ?? null, updated_at: now }));
+    await db.from('book_chart_entries').delete().gte('rank', 1);
+    const { error: e1 } = await db.from('book_chart_entries').insert(entries);
+    if (e1) throw new Error(`saving charts: ${e1.message}`);
+    const places: ChartPlace[] = entries.filter((e) => e.title_id).map((e) => ({ title_id: e.title_id!, market: e.market as 'UK' | 'US', rank: e.rank }));
+    const list = blendCharts(places, KEEP);
+    if (list.length < 10) throw new Error(`only ${list.length} chart books`);
+    const { data, error } = await db.rpc('replace_world_trending', { p_category: 'Books', p_source: 'apple-books', p_rows: list });
+    if (error) throw new Error(error.message);
+    report.Books = data as number;
+  } catch (e) {
+    report.Books = `kept yesterday's list (${String(e)})`;
+    console.error('trending-refresh book-charts', String(e));
+  }
 }
 
 // ---- In cinemas -----------------------------------------------------------------
@@ -278,15 +313,8 @@ async function replace(
 async function refreshAll(db: Db, report: Record<string, string | number>) {
   const jobs: [string, () => Promise<void>][] = [
     ['wikipedia', async () => {
-      let rows = topPerCategory(await fromWikipedia(), KEEP);
-      // Books get their own, fuller ranking; if that fails, the few from the most-read list are used.
-      try {
-        const books = await booksByViews(db, rows.filter((r) => r.category === 'Books'), report);
-        report.bookCandidatesRanked = books.length;
-        if (books.length >= 5) rows = [...rows.filter((r) => r.category !== 'Books'), ...books];
-      } catch (e) {
-        report.bookCandidatesRanked = `used the most-read list only (${String(e)})`;
-      }
+      // Books have their own list (the 04:47 chart run).
+      const rows = topPerCategory(await fromWikipedia(), KEEP).filter((r) => r.category !== 'Books');
       const ids = await saveTitles(db, rows);
       let cinema = new Map<string, Cinema>();
       try {
@@ -295,7 +323,7 @@ async function refreshAll(db: Db, report: Record<string, string | number>) {
       } catch (e) {
         report.inCinemas = `skipped (${String(e)})`; // the film list still updates, just without the cinema marks
       }
-      for (const cat of ['Movies', 'TV shows', 'Books'] as const) {
+      for (const cat of ['Movies', 'TV shows'] as const) {
         try {
           report[cat] = await replace(db, cat, 'wikipedia', rows.filter((r) => r.category === cat), ids, cinema);
         } catch (e) {
@@ -355,7 +383,8 @@ async function retryIfStale(db: Db, report: Record<string, string | number>) {
   const stale = ['Movies', 'TV shows', 'Books', 'Albums'].filter((c) => (newest.get(c) ?? 0) < cutoff);
   if (!stale.length) { report.retry = 'not needed: lists are up to date'; return; }
   report.retry = `stale: ${stale.join(', ')}`;
-  await refreshAll(db, report);
+  if (stale.includes('Books')) await refreshBookCharts(db, report);
+  if (stale.some((c) => c !== 'Books')) await refreshAll(db, report);
 }
 
 Deno.serve(async (req) => {
@@ -368,7 +397,7 @@ Deno.serve(async (req) => {
   const report: Record<string, string | number> = { ua: UA, task };
   try {
     if (task === 'describe') await describeTrending(db, report);
-    else if (task === 'book-candidates') await refreshBookCandidates(db, report);
+    else if (task === 'book-charts') await refreshBookCharts(db, report);
     else if (task === 'retry') await retryIfStale(db, report);
     else await refreshAll(db, report);
   } finally {

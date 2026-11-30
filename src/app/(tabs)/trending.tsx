@@ -8,7 +8,7 @@ import { Btn, Card, Chip, ChipRow, Disc, H, HeartPill, ListRow, Page, Row, Secti
 import type { Cat } from '../../data/types';
 import { item } from '../../data/model';
 import { movement, useTrending } from '../../lib/useTrending';
-import { releasedLine, updatedLine, useWorldTrending, worldMovement, worldScore } from '../../lib/useWorldTrending';
+import { chartMarkets, releasedLine, updatedLine, useWorldTrending, worldMovement, worldScore } from '../../lib/useWorldTrending';
 import { useApp } from '../../state/store';
 import { c, color } from '../../theme';
 
@@ -17,9 +17,18 @@ const TABS: { label: Tab; cat: Cat; cinema?: boolean; source: string }[] = [
   { label: 'In cinemas', cat: 'Movies', cinema: true, source: 'Trending films out in UK cinemas in the last 8 weeks, ranked by English Wikipedia page views. Streaming-only films are left out. Updated daily.' },
   { label: 'TV shows', cat: 'TV shows', source: 'Ranked by English Wikipedia page views over the last 7 days. Updated daily.' },
   { label: 'Films', cat: 'Movies', source: 'Ranked by English Wikipedia page views over the last 7 days, including streaming and upcoming films. Updated daily.' },
-  { label: 'Books', cat: 'Books', source: 'Ranked by English Wikipedia page views over the last 7 days. Updated daily.' },
+  { label: 'Books', cat: 'Books', source: 'What people are buying: the Apple Books top-paid charts in the UK and the US, UK first. Updated daily.' },
   { label: 'Albums', cat: 'Albums', source: 'Ranked by how many different people played them on ListenBrainz this week. Updated daily.' },
 ];
+
+/** "UK" or "US": which country's bestseller chart a book is on. */
+function MarketTag({ market }: { market: string }) {
+  return (
+    <View style={{ borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, backgroundColor: market === 'UK' ? color.a800 : color.s800 }}>
+      <T size={10} weight="bold" color={market === 'UK' ? color.a300 : color.s300}>{market}</T>
+    </View>
+  );
+}
 
 function MoveTag({ move }: { move: string }) {
   return <T size={11} weight="bold" color={move === 'NEW' ? color.a300 : move.startsWith('▲') ? color.s300 : color.n400}>{move}</T>;
@@ -104,7 +113,13 @@ export default function Trending() {
             extra={
               t.cinema
                 ? <T size={12} color={color.s300}>{releasedLine(r)} · {worldScore(r)}</T>
-                : <Row gap={8}><T size={12} color={color.s300}>{worldScore(r)}</T><MoveTag move={worldMovement(r)} /></Row>
+                : (
+                  <Row gap={6} style={{ flexWrap: 'wrap' }}>
+                    {chartMarkets(r).map((m) => <MarketTag key={m} market={m} />)}
+                    <T size={12} color={color.s300}>{worldScore(r)}</T>
+                    <MoveTag move={worldMovement(r)} />
+                  </Row>
+                )
             }
             right={right(r.key)}
           />

@@ -153,3 +153,52 @@ export function viewLift(days: Record<string, number | null> | undefined, recent
 
 /** A Wikipedia article title from its URL ("…/wiki/Orbital_(novel)" → "Orbital (novel)"). */
 export const articleFromUrl = (url: string) => decodeURIComponent(url.split('/wiki/')[1] ?? '').replace(/_/g, ' ');
+
+// ---- Books: Apple Books top-paid charts, UK and US -----------------------------
+
+/**
+ * A chart title as people know it: Apple adds series and marketing notes ("Sunrise on the Reaping (A Hunger
+ * Games Novel)", "Pachinko (National Book Award Finalist)", "Nightshade: A Novel").
+ */
+export function cleanChartTitle(name: string): string {
+  let t = name.replace(/\s+/g, ' ').trim();
+  for (let i = 0; i < 3; i++) t = t.replace(/\s*[([][^()[\]]*[)\]]\s*$/, '').trim();
+  t = t.replace(/\s*[:\-\u2013\u2014]\s*(a|an)\s+(novel|thriller|memoir|mystery|romance|novella)\s*$/i, '').trim();
+  return t || name.trim();
+}
+
+const plain = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Surnames in a chart's author credit ("Lee Child & Andrew Child", "James Patterson and Nancy Allen"). */
+export function surnames(author: string): string[] {
+  return author.split(/\s*(?:&|,| and | with )\s*/i).map((a) => plain(a).split(' ').pop() ?? '').filter((w) => w.length > 1);
+}
+
+/** Does a Wikidata book match a chart entry? Same title (a subtitle may differ) and an author surname in common. */
+export function sameBook(chart: { title: string; author: string }, wd: { title: string; creator: string }): boolean {
+  const a = plain(cleanChartTitle(chart.title));
+  const b = plain(wd.title);
+  if (!a || !b) return false;
+  const titleOk = a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
+  const creator = ` ${plain(wd.creator)} `;
+  return titleOk && surnames(chart.author).some((s) => creator.includes(` ${s} `));
+}
+
+export type ChartPlace = { title_id: number; market: 'UK' | 'US'; rank: number };
+export type BlendedBook = { title_id: number; chart_uk: number | null; chart_us: number | null; score: number };
+
+/**
+ * One list from the two charts, UK first: UK 1, US 1, UK 2, US 2 ... A book on both charts takes its better
+ * place and is tagged with both. `score` is that place (lower is higher on the list).
+ */
+export function blendCharts(places: ChartPlace[], keep = 50): BlendedBook[] {
+  const out = new Map<number, BlendedBook>();
+  for (const p of places) {
+    const b = out.get(p.title_id) ?? { title_id: p.title_id, chart_uk: null, chart_us: null, score: Infinity };
+    if (p.market === 'UK') b.chart_uk = Math.min(b.chart_uk ?? Infinity, p.rank);
+    else b.chart_us = Math.min(b.chart_us ?? Infinity, p.rank);
+    b.score = Math.min(b.score, p.market === 'UK' ? p.rank * 2 - 1 : p.rank * 2);
+    out.set(p.title_id, b);
+  }
+  return [...out.values()].sort((x, y) => x.score - y.score).slice(0, keep);
+}
