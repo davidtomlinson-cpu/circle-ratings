@@ -100,25 +100,29 @@ export async function fetchDescriptions(db: Db, titles: DescTitle[], deadline = 
 
   // 1) Films, TV and books.
   await describeAll(ordered.filter((t) => t.wikidata_id));
-  // 2) Albums: find each one's Wikidata item through MusicBrainz, then describe them.
-  for (const t of albums) {
-    if (Date.now() > deadline) break;
-    try {
-      const g = (await mb(`release-group/${t.musicbrainz_id}?inc=url-rels`).catch((e) => {
-        if (e instanceof Busy) throw e;
-        return null;
-      })) as { relations?: { type?: string; url?: { resource?: string } }[] } | null;
-      looked.add(t.id);
-      const w = wikidataFromMb(g?.relations);
-      if (w) q.set(t.id, w);
-      busyRun = 0;
-    } catch (e) {
-      if (!(e instanceof Busy)) throw e;
-      await onBusy();
+  // 2) Albums, 10 at a time so each batch is saved before the time runs out: find each one's Wikidata item
+  // through MusicBrainz, then describe them.
+  for (let i = 0; i < albums.length && Date.now() < deadline; i += 10) {
+    const batch = albums.slice(i, i + 10);
+    for (const t of batch) {
+      if (Date.now() > deadline) break;
+      try {
+        const g = (await mb(`release-group/${t.musicbrainz_id}?inc=url-rels`).catch((e) => {
+          if (e instanceof Busy) throw e;
+          return null;
+        })) as { relations?: { type?: string; url?: { resource?: string } }[] } | null;
+        looked.add(t.id);
+        const w = wikidataFromMb(g?.relations);
+        if (w) q.set(t.id, w);
+        busyRun = 0;
+      } catch (e) {
+        if (!(e instanceof Busy)) throw e;
+        await onBusy();
+      }
+      await sleep(1500); // MusicBrainz allows about one request a second; leave room for others on our address
     }
-    await sleep(1500); // MusicBrainz allows about one request a second; leave room for others on our address
+    await describeAll(batch);
   }
-  if (Date.now() < deadline) await describeAll(albums);
   return saved;
 }
 
