@@ -3,19 +3,19 @@
 // Wikipedia text is CC BY-SA 4.0: the app shows it with credit and a link to the article.
 import { admin } from './admin.ts';
 import { shortSummary, wikidataFromMb } from './describe.ts';
-import { Busy, fetchJson, mb, openLibraryCover, sleep, wdEntities } from './sources.ts';
+import { Busy, fetchJson, googleBooksCover, mb, openLibraryCover, sleep, wdEntities } from './sources.ts';
 
 type Db = ReturnType<typeof admin>;
 export type DescTitle = {
   id: number; wikidata_id: string | null; musicbrainz_id: string | null;
-  /** For books: lets a cover be found on Open Library when Wikipedia has none. */
+  /** For books: lets a cover be found on Google Books or Open Library when Wikipedia has none. */
   title?: string; creator?: string; category?: string;
 };
 
-/** Wikipedia's picture if it has one; for a book without one, its Open Library cover. */
+/** Wikipedia's picture if it has one; for a book without one, its Google Books cover, else its Open Library one. */
 async function withCover(t: DescTitle, d: Description | null): Promise<Description | null> {
   if (d?.image || t.category !== 'Books' || !t.title) return d;
-  const image = await openLibraryCover(t.title, t.creator ?? '');
+  const image = (await googleBooksCover(t.title, t.creator ?? '')) ?? (await openLibraryCover(t.title, t.creator ?? ''));
   return image ? { summary: d?.summary ?? null, url: d?.url ?? null, image } : d;
 }
 export type Description = { summary: string | null; url: string | null; image: string | null };

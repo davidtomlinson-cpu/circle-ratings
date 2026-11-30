@@ -21,7 +21,7 @@ type Outcome = 'ok' | 'busy' | 'failed';
 const SOURCE_BY_HOST: Record<string, string> = {
   'www.wikidata.org': 'wikidata', 'query.wikidata.org': 'wikidata-query', 'en.wikipedia.org': 'wikipedia',
   'wikimedia.org': 'wikimedia-pageviews', 'musicbrainz.org': 'musicbrainz', 'api.listenbrainz.org': 'listenbrainz',
-  'openlibrary.org': 'openlibrary', 'rss.applemarketingtools.com': 'apple-books',
+  'openlibrary.org': 'openlibrary', 'rss.applemarketingtools.com': 'apple-books', 'www.googleapis.com': 'google-books',
 };
 let tally: Record<string, Record<Outcome, number>> = {};
 export function mark(source: string, outcome: Outcome, n = 1) {
@@ -115,6 +115,32 @@ export async function notOneBook(ids: string[]): Promise<Set<string>> {
     if (i + 50 < ids.length) await sleep(800);
   }
   return out;
+}
+
+// Google Books API key (a function secret, never in code). Without it, Google Books is skipped.
+const GOOGLE_BOOKS_KEY = (Deno.env.get('GOOGLE_BOOKS_API_KEY') ?? '').trim();
+
+/**
+ * A book's cover from Google Books, which has new releases from the day they come out. Same matching rule as
+ * Open Library (same title, an author in common). Returns the cover address, or null. Never throws.
+ */
+export async function googleBooksCover(title: string, author: string): Promise<string | null> {
+  if (!GOOGLE_BOOKS_KEY || !title.trim()) return null;
+  try {
+    const first = author.split(/\s*(?:&|,| and | with )\s*/i)[0] ?? '';
+    const q = `intitle:"${title.replace(/"/g, '')}"` + (first ? ` inauthor:"${first.replace(/"/g, '')}"` : '');
+    const url = 'https://www.googleapis.com/books/v1/volumes?' + new URLSearchParams({
+      q, maxResults: '5', printType: 'books', fields: 'items(id,volumeInfo(title,authors,imageLinks/thumbnail))', key: GOOGLE_BOOKS_KEY,
+    });
+    const r = (await fetchJson(url, {}, 2, 1500)) as { items?: { id?: string; volumeInfo?: { title?: string; authors?: string[]; imageLinks?: { thumbnail?: string } } }[] };
+    const hit = (r.items ?? []).find((v) =>
+      v.id && /^[A-Za-z0-9_-]{6,20}$/.test(v.id) && v.volumeInfo?.imageLinks?.thumbnail && v.volumeInfo.title &&
+      sameBook({ title, author }, { title: v.volumeInfo.title, creator: (v.volumeInfo.authors ?? []).join(', ') }));
+    // Built from the volume id rather than copied: a fixed, https address at a usable size.
+    return hit ? `https://books.google.com/books/content?id=${hit.id}&printsec=frontcover&img=1&zoom=1&fife=w400` : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
