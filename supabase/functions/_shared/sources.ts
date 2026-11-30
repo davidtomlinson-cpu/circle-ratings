@@ -1,6 +1,6 @@
 // Network helpers for the outside catalogue sources, shared by the catalogue and trending-refresh functions.
 import { type Found, fromWikidata, isOneBook, labelOf, type WdEntity, wdCreatorIds } from './catalogue.ts';
-import { resolveTitles, sumDays } from './trending.ts';
+import { resolveTitles, sameBook, sumDays } from './trending.ts';
 
 // Both sources ask for an identifying User-Agent with a way to contact us. Set CATALOGUE_CONTACT
 // (a support email or web page) as a function secret before launch.
@@ -21,6 +21,7 @@ type Outcome = 'ok' | 'busy' | 'failed';
 const SOURCE_BY_HOST: Record<string, string> = {
   'www.wikidata.org': 'wikidata', 'query.wikidata.org': 'wikidata-query', 'en.wikipedia.org': 'wikipedia',
   'wikimedia.org': 'wikimedia-pageviews', 'musicbrainz.org': 'musicbrainz', 'api.listenbrainz.org': 'listenbrainz',
+  'openlibrary.org': 'openlibrary', 'rss.applemarketingtools.com': 'apple-books',
 };
 let tally: Record<string, Record<Outcome, number>> = {};
 export function mark(source: string, outcome: Outcome, n = 1) {
@@ -114,6 +115,26 @@ export async function notOneBook(ids: string[]): Promise<Set<string>> {
     if (i + 50 < ids.length) await sleep(800);
   }
   return out;
+}
+
+/**
+ * A book's cover from Open Library, found by title and author (only a result with the same title and an author
+ * in common counts). For books with no Wikipedia picture, such as most bestselling commercial fiction.
+ * Returns the cover image address, or null. Never throws: a missing cover is not worth failing over.
+ */
+export async function openLibraryCover(title: string, author: string): Promise<string | null> {
+  if (!title.trim()) return null;
+  try {
+    const first = author.split(/\s*(?:&|,| and | with )\s*/i)[0] ?? '';
+    const url = 'https://openlibrary.org/search.json?' + new URLSearchParams({
+      title, ...(first ? { author: first } : {}), limit: '5', fields: 'title,author_name,cover_i',
+    });
+    const r = (await fetchJson(url, {}, 2, 1500)) as { docs?: { title?: string; author_name?: string[]; cover_i?: number }[] };
+    const doc = (r.docs ?? []).find((d) => d.cover_i && d.title && sameBook({ title, author }, { title: d.title, creator: (d.author_name ?? []).join(', ') }));
+    return doc ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg` : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Wikidata Query Service (SPARQL). One query can look up hundreds of items at once. */

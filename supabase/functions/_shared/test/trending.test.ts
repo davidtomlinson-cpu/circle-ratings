@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types supabase/functions/_shared/test/trending.test.ts
 import assert from 'node:assert/strict';
-import { articleFromUrl, estimateListeners, inCinemas, lastDays, mergeListens, resolveTitles, sumDays, sumWikiViews, topPerCategory, ukRelease, viewLift, blendCharts, cleanChartTitle, sameBook, surnames } from '../trending.ts';
+import { articleFromUrl, estimateListeners, inCinemas, lastDays, mergeListens, resolveTitles, sumDays, sumWikiViews, topPerCategory, ukRelease, viewLift, blendCharts, chartBookKey, cleanChartTitle, sameBook, surnames } from '../trending.ts';
 
 let n = 0;
 const t = (name: string, fn: () => void) => { fn(); n++; console.log('ok', name); };
@@ -109,6 +109,9 @@ t('book charts: Apple titles cleaned', () => {
   assert.equal(cleanChartTitle('The Hunger Games (Hunger Games, Book One)'), 'The Hunger Games');
   assert.equal(cleanChartTitle('Pachinko (National Book Award Finalist)'), 'Pachinko');
   assert.equal(cleanChartTitle('Nightshade: A Novel'), 'Nightshade');
+  assert.equal(cleanChartTitle('Nightshade: A Renée Ballard Novel'), 'Nightshade');
+  assert.equal(cleanChartTitle('Chain Reaction: A Jack Reacher Novel'), 'Chain Reaction');
+  assert.equal(cleanChartTitle('Dark Secrets: A gripping psychological thriller'), 'Dark Secrets');
   assert.equal(cleanChartTitle('Tom Clancy The Coldest War'), 'Tom Clancy The Coldest War');
   assert.equal(cleanChartTitle('(Untitled)'), '(Untitled)');
 });
@@ -122,6 +125,13 @@ t('book charts: matched to the right Wikidata book', () => {
   assert.equal(sameBook({ title: 'Odyssey', author: 'Stephen Fry' }, { title: 'Odyssey', creator: 'Homer' }), false);
   assert.equal(sameBook({ title: 'Chain Reaction', author: 'Lee Child & Andrew Child' }, { title: 'Chain Reaction', creator: 'Andrew Child, Lee Child' }), true);
   assert.equal(sameBook({ title: 'Les Misérables', author: 'Victor Hugo' }, { title: 'Les Miserables', creator: 'Victor Hugo' }), true);
+});
+
+t('book charts: two editions of one book are one book', () => {
+  const uk = chartBookKey({ title: 'Chain Reaction', author: 'Lee Child & Andrew Child' });
+  assert.equal(uk, chartBookKey({ title: 'Chain Reaction: A Jack Reacher Novel', author: 'Andrew Child, Lee Child' }));
+  assert.notEqual(uk, chartBookKey({ title: 'Chain Reaction', author: 'Someone Else' }));
+  assert.equal(chartBookKey({ title: 'The Hollow (Harry Bosch)', author: 'Michael Connelly' }), chartBookKey({ title: 'The Hollow', author: 'Michael Connelly' }));
 });
 
 t('book charts: UK first, books on both charts tagged with both', () => {

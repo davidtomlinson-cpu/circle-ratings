@@ -163,7 +163,8 @@ export const articleFromUrl = (url: string) => decodeURIComponent(url.split('/wi
 export function cleanChartTitle(name: string): string {
   let t = name.replace(/\s+/g, ' ').trim();
   for (let i = 0; i < 3; i++) t = t.replace(/\s*[([][^()[\]]*[)\]]\s*$/, '').trim();
-  t = t.replace(/\s*[:\-\u2013\u2014]\s*(a|an)\s+(novel|thriller|memoir|mystery|romance|novella)\s*$/i, '').trim();
+  // ": A Novel", ": A Jack Reacher Novel", " - A Thriller" (up to four words between).
+  t = t.replace(/\s*[:\-\u2013\u2014]\s*(a|an)\s+(?:[\p{L}'.]+\s+){0,4}(novel|thriller|memoir|mystery|romance|novella)\s*$/iu, '').trim();
   return t || name.trim();
 }
 
@@ -183,6 +184,13 @@ export function sameBook(chart: { title: string; author: string }, wd: { title: 
   const creator = ` ${plain(wd.creator)} `;
   return titleOk && surnames(chart.author).some((s) => creator.includes(` ${s} `));
 }
+
+/**
+ * The same book on both charts can be two editions with different Apple ids: this key (cleaned title and author
+ * surnames) treats them as one book.
+ */
+export const chartBookKey = (b: { title: string; author: string }) =>
+  `${plain(cleanChartTitle(b.title))}|${[...surnames(b.author)].sort().join(',')}`;
 
 export type ChartPlace = { title_id: number; market: 'UK' | 'US'; rank: number };
 export type BlendedBook = { title_id: number; chart_uk: number | null; chart_us: number | null; score: number };

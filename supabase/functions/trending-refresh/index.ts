@@ -17,7 +17,7 @@ import { type DescTitle, fetchDescriptions, isFresh } from '../_shared/descripti
 import { fetchJson, flushHealth, mb, notOneBook, sleep, sparql, UA, wd, wdRows } from '../_shared/sources.ts';
 import {
   type FilmDate, inCinemas, ukRelease,
-  blendCharts, type ChartPlace, cleanChartTitle, sameBook,
+  blendCharts, chartBookKey, type ChartPlace, cleanChartTitle, sameBook,
   estimateListeners, lastDays, type ListenRow, mergeListens, type Popularity, sumWikiViews, topPerCategory, type WikiTopDay,
 } from '../_shared/trending.ts';
 
@@ -155,9 +155,13 @@ async function chartTitleIds(db: Db, books: ChartBook[], match: Map<string, stri
   }
   const own = books.filter((b) => !out.has(b.apple_id));
   if (own.length) {
-    const keys = [...new Set(own.map((b) => `ap:${b.apple_id}`))];
+    // Two editions of one book (UK and US Apple ids) share the first one's title.
+    const first = new Map<string, ChartBook>();
+    for (const b of own) if (!first.has(chartBookKey(b))) first.set(chartBookKey(b), b);
+    const keyOf = (b: ChartBook) => `ap:${first.get(chartBookKey(b))!.apple_id}`;
+    const keys = [...new Set(own.map(keyOf))];
     const { error } = await db.from('titles').upsert(
-      [...new Map(own.map((b) => [b.apple_id, b])).values()].map((b) => ({
+      [...first.values()].map((b) => ({
         key: `ap:${b.apple_id}`, category: 'Books', title: cleanChartTitle(b.title).slice(0, 200), creator: b.author.slice(0, 200),
         year: b.release_date?.slice(0, 4) ?? '', source: 'chart', popularity: 0,
       })),
@@ -166,7 +170,7 @@ async function chartTitleIds(db: Db, books: ChartBook[], match: Map<string, stri
     if (error) throw new Error(`saving chart titles: ${error.message}`);
     const { data } = await db.from('titles').select('id, key').in('key', keys);
     const byKey = new Map((data ?? []).map((r) => [r.key as string, r.id as number]));
-    for (const b of own) { const id = byKey.get(`ap:${b.apple_id}`); if (id) out.set(b.apple_id, id); }
+    for (const b of own) { const id = byKey.get(keyOf(b)); if (id) out.set(b.apple_id, id); }
   }
   return out;
 }
@@ -350,7 +354,7 @@ async function refreshAll(db: Db, report: Record<string, string | number>) {
 /** Descriptions for trending titles that lack a fresh one (the 05:47 run). Stops before the time limit. */
 async function describeTrending(db: Db, report: Record<string, string | number>) {
   const { data: rows } = await db.from('world_trending')
-    .select('rank, titles!inner(id, wikidata_id, musicbrainz_id, title_descriptions(summary, fetched_at, v))')
+    .select('rank, titles!inner(id, wikidata_id, musicbrainz_id, title, creator, category, title_descriptions(summary, fetched_at, v))')
     .order('rank');
   type D = { summary: string; fetched_at: string; v: number };
   type Row = { titles: DescTitle & { title_descriptions: D | D[] | null } };
@@ -365,7 +369,7 @@ async function describeTrending(db: Db, report: Record<string, string | number>)
     })
     // Films, TV and books first (cheap), albums after (MusicBrainz is about one request a second).
     .sort((a, b) => Number(!a.wikidata_id) - Number(!b.wikidata_id))
-    .map(({ id, wikidata_id, musicbrainz_id }) => ({ id, wikidata_id, musicbrainz_id }));
+    .map(({ id, wikidata_id, musicbrainz_id, title, creator, category }) => ({ id, wikidata_id, musicbrainz_id, title, creator, category }));
   report.needed = todo.length;
   try {
     report.described = await fetchDescriptions(db, todo, Date.now() + 120_000);

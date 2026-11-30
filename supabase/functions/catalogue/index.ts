@@ -163,7 +163,7 @@ async function add(db: Db, key: string) {
 
 /** A short description for a title (see _shared/descriptions.ts). */
 async function describe(db: Db, key: string) {
-  const { data: t } = await db.from('titles').select('id, wikidata_id, musicbrainz_id').eq('key', key).maybeSingle();
+  const { data: t } = await db.from('titles').select('id, wikidata_id, musicbrainz_id, title, creator, category').eq('key', key).maybeSingle();
   if (!t) return { status: 404, body: { error: 'not_found' } };
   return await describeTitle(db, t);
 }

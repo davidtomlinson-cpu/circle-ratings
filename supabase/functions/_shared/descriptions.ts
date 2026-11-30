@@ -3,10 +3,21 @@
 // Wikipedia text is CC BY-SA 4.0: the app shows it with credit and a link to the article.
 import { admin } from './admin.ts';
 import { shortSummary, wikidataFromMb } from './describe.ts';
-import { Busy, fetchJson, mb, sleep, wdEntities } from './sources.ts';
+import { Busy, fetchJson, mb, openLibraryCover, sleep, wdEntities } from './sources.ts';
 
 type Db = ReturnType<typeof admin>;
-export type DescTitle = { id: number; wikidata_id: string | null; musicbrainz_id: string | null };
+export type DescTitle = {
+  id: number; wikidata_id: string | null; musicbrainz_id: string | null;
+  /** For books: lets a cover be found on Open Library when Wikipedia has none. */
+  title?: string; creator?: string; category?: string;
+};
+
+/** Wikipedia's picture if it has one; for a book without one, its Open Library cover. */
+async function withCover(t: DescTitle, d: Description | null): Promise<Description | null> {
+  if (d?.image || t.category !== 'Books' || !t.title) return d;
+  const image = await openLibraryCover(t.title, t.creator ?? '');
+  return image ? { summary: d?.summary ?? null, url: d?.url ?? null, image } : d;
+}
 export type Description = { summary: string | null; url: string | null; image: string | null };
 
 /** Rows saved since pictures were added. Older rows are fetched once more to pick up their picture. */
@@ -76,8 +87,14 @@ export async function fetchDescriptions(db: Db, titles: DescTitle[], deadline = 
   const albums = ordered.filter((t) => !t.wikidata_id && t.musicbrainz_id);
 
   let saved = 0;
-  // Titles linked to neither source (e.g. added by hand) have nothing to look up: record "no description".
-  for (const t of ordered.filter((x) => !x.wikidata_id && !x.musicbrainz_id)) { await save(t.id, null); saved++; }
+  // Titles linked to neither source (added by hand, or bestsellers with no Wikidata entry) have no description;
+  // books may still have a cover on Open Library.
+  for (const t of ordered.filter((x) => !x.wikidata_id && !x.musicbrainz_id)) {
+    if (Date.now() > deadline) break;
+    await save(t.id, await withCover(t, null));
+    saved++;
+    if (t.category === 'Books') await sleep(300);
+  }
   const describeAll = async (list: DescTitle[]) => {
     const articles = await enwikiTitles([...new Set(list.map((t) => q.get(t.id)).filter((x): x is string => !!x))]);
     for (const t of list) {
@@ -86,7 +103,7 @@ export async function fetchDescriptions(db: Db, titles: DescTitle[], deadline = 
       const w = q.get(t.id);
       const article = w ? articles.get(w) : undefined;
       try {
-        const d = article ? await summary(article) : null;
+        const d = await withCover(t, article ? await summary(article) : null);
         await save(t.id, d);
         saved++;
         busyRun = 0;
