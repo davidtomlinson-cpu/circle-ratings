@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types supabase/functions/_shared/test/catalogue.test.ts
 import assert from 'node:assert/strict';
-import { fromMusicBrainz, fromWikidata, isOneBook, labelOf, mbQuery, normaliseQuery, parseKey, rankAlbums, smartCase, wdCreatorIds, type WdEntity } from '../catalogue.ts';
+import { cirrusQuery, fromMusicBrainz, fromWikidata, isOneBook, labelOf, mbQuery, normaliseQuery, parseKey, rankAlbums, smartCase, wdCreatorIds, type WdEntity } from '../catalogue.ts';
 
 let n = 0;
 const t = (name: string, fn: () => void) => { fn(); n++; console.log('ok', name); };
@@ -114,6 +114,16 @@ t('trending books: single books only, no series or short stories', () => {
   assert.equal(isOneBook(book('Q969352', ['Q7725634'], ['Q49084'])), false); // The Feeling of Power (short story)
   assert.equal(isOneBook(book('Q5', ['Q49084'])), false); // short story as the type
   assert.equal(isOneBook(book('Q6', ['Q1279564'])), true); // short story collection is a book
+});
+
+t('full-text search: words kept, syntax stripped, right kinds of item only', () => {
+  const tv = cirrusQuery('Drive to', 'TV shows')!;
+  assert.ok(tv.startsWith('Drive to haswbstatement:P31=Q5398426|'));
+  assert.ok(!tv.includes('Q11424')); // no films in a TV search
+  assert.equal(cirrusQuery('"schindler\'s list"*', 'Movies')!.split(' haswbstatement')[0], "schindler's list");
+  const all = cirrusQuery('dune', null)!;
+  assert.ok(all.includes('Q11424') && all.includes('Q5398426') && all.includes('Q8261'));
+  assert.equal(cirrusQuery('!!!', null), null);
 });
 
 console.log(`${n} passed`);

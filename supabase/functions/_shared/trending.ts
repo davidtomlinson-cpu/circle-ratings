@@ -136,5 +136,20 @@ export function resolveTitles(asked: string[], normalized: TitleMove[] = [], red
 export const sumDays = (days: Record<string, number | null> | undefined) =>
   Object.values(days ?? {}).reduce<number>((t, v) => t + (v ?? 0), 0);
 
+/**
+ * How a page's readership this week compares with its usual week. `days` is Wikipedia's daily views (date ->
+ * views, null where not counted yet). The last `recent` days are "this week"; the days before are "usual",
+ * scaled to a week. Lift above about 2 means people are suddenly reading about it (a film, a prize, news).
+ */
+export function viewLift(days: Record<string, number | null> | undefined, recent = 7): { last: number; usual: number; lift: number } {
+  const dates = Object.keys(days ?? {}).sort();
+  const val = (d: string) => days![d] ?? 0;
+  const lastDates = dates.slice(-recent);
+  const before = dates.slice(0, -recent);
+  const last = lastDates.reduce((t, d) => t + val(d), 0);
+  const usual = before.length ? (before.reduce((t, d) => t + val(d), 0) / before.length) * recent : 0;
+  return { last, usual, lift: last / Math.max(usual, 1) };
+}
+
 /** A Wikipedia article title from its URL ("…/wiki/Orbital_(novel)" → "Orbital (novel)"). */
 export const articleFromUrl = (url: string) => decodeURIComponent(url.split('/wiki/')[1] ?? '').replace(/_/g, ' ');

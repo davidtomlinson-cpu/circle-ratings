@@ -137,21 +137,31 @@ export const mb = (path: string) => fetchJson(`https://musicbrainz.org/ws/2/${pa
  */
 export async function wikiViews(titles: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
+  for (const [t, days] of await wikiHistory(titles, 7)) out.set(t, sumDays(days));
+  return out;
+}
+
+/**
+ * Daily views (date -> views) over the last `days` days (up to 60) for each article, 50 per request.
+ * Keys are the titles as given; an article that doesn't exist is left out.
+ */
+export async function wikiHistory(titles: string[], days = 60): Promise<Map<string, Record<string, number | null>>> {
+  const out = new Map<string, Record<string, number | null>>();
   type Page = { title: string; missing?: boolean; pageviews?: Record<string, number | null> };
   type Answer = { continue?: Record<string, string>; query?: { pages?: Page[]; normalized?: { from: string; to: string }[]; redirects?: { from: string; to: string }[] } };
   for (let i = 0; i < titles.length; i += 50) {
     const batch = titles.slice(i, i + 50);
-    const views = new Map<string, number>();
+    const views = new Map<string, Record<string, number | null>>();
     let moves: Answer['query'] = {};
     // Wikipedia may split a long answer: keep asking ("continue") until every page has its figures.
     let cont: Record<string, string> | undefined = {};
     for (let round = 0; cont && round < 6; round++) {
       const url = 'https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
-        action: 'query', prop: 'pageviews', pvipdays: '7', redirects: '1', titles: batch.join('|'), format: 'json', formatversion: '2', ...cont,
+        action: 'query', prop: 'pageviews', pvipdays: String(days), redirects: '1', titles: batch.join('|'), format: 'json', formatversion: '2', ...cont,
       });
       const r = (await fetchJson(url, {}, 3, 2000)) as Answer;
       if (round === 0) moves = r.query;
-      for (const p of r.query?.pages ?? []) if (!p.missing && p.pageviews) views.set(p.title, (views.get(p.title) ?? 0) + sumDays(p.pageviews));
+      for (const p of r.query?.pages ?? []) if (!p.missing && p.pageviews) views.set(p.title, { ...views.get(p.title), ...p.pageviews });
       cont = r.continue;
       if (cont) await sleep(300);
     }

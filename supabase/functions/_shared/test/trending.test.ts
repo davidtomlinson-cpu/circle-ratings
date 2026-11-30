@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types supabase/functions/_shared/test/trending.test.ts
 import assert from 'node:assert/strict';
-import { articleFromUrl, estimateListeners, inCinemas, lastDays, mergeListens, resolveTitles, sumDays, sumWikiViews, topPerCategory, ukRelease } from '../trending.ts';
+import { articleFromUrl, estimateListeners, inCinemas, lastDays, mergeListens, resolveTitles, sumDays, sumWikiViews, topPerCategory, ukRelease, viewLift } from '../trending.ts';
 
 let n = 0;
 const t = (name: string, fn: () => void) => { fn(); n++; console.log('ok', name); };
@@ -90,6 +90,18 @@ t('Book views: a week adds up, days without a figure count as 0', () => {
 t('Book views: article titles come from Wikipedia links', () => {
   assert.equal(articleFromUrl('https://en.wikipedia.org/wiki/Orbital_(novel)'), 'Orbital (novel)');
   assert.equal(articleFromUrl('https://en.wikipedia.org/wiki/Diccionario_de_la_lengua_espa%C3%B1ola'), 'Diccionario de la lengua española');
+});
+
+t('book trending: lift compares this week with a usual week', () => {
+  const days: Record<string, number | null> = {};
+  for (let i = 1; i <= 60; i++) days[`2026-10-${String(i).padStart(2, '0')}`] = i > 53 ? 300 : 100; // fake dates, sorted as text
+  const l = viewLift(days);
+  assert.equal(l.last, 2100);
+  assert.equal(Math.round(l.usual), 700);
+  assert.equal(Math.round(l.lift), 3);
+  const steady: Record<string, number | null> = { '2026-11-01': 500, '2026-11-02': null, '2026-11-03': 500 };
+  assert.equal(viewLift(steady, 1).lift, 2); // null counts as 0, so the usual day is 250
+  assert.equal(viewLift(undefined).last, 0);
 });
 
 console.log(`${n} passed`);

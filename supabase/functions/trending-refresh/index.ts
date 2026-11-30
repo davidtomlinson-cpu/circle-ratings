@@ -13,10 +13,10 @@
 import { type Category, type Found, fromMusicBrainz, type MbReleaseGroup, WD_TYPES } from '../_shared/catalogue.ts';
 import { admin } from '../_shared/admin.ts';
 import { type DescTitle, fetchDescriptions, isFresh } from '../_shared/descriptions.ts';
-import { categoryArticles, enwikiArticles, notOneBook, fetchJson, flushHealth, mb, sleep, sparql, UA, wdRows, wikidataForArticles, wikiViews } from '../_shared/sources.ts';
+import { categoryArticles, enwikiArticles, notOneBook, wikiHistory, fetchJson, flushHealth, mb, sleep, sparql, UA, wdRows, wikidataForArticles, wikiViews } from '../_shared/sources.ts';
 import {
   type FilmDate, inCinemas, ukRelease,
-  estimateListeners, lastDays, type ListenRow, mergeListens, type Popularity, sumWikiViews, topPerCategory, type WikiTopDay,
+  estimateListeners, lastDays, type ListenRow, mergeListens, type Popularity, sumWikiViews, topPerCategory, viewLift, type WikiTopDay,
 } from '../_shared/trending.ts';
 
 const KEEP = 50; // per category
@@ -110,10 +110,20 @@ async function refreshBookCandidates(db: Db, report: Record<string, string | num
   }
 }
 
-/** Rank every book candidate (plus books already on the most-read list) by a week of views. Single books only. */
+const SPIKE = 2; // an older book joins the list only while this week's readers are at least twice its usual
+const SPIKE_MIN_VIEWS = 1000; // ...and enough people to matter
+
+/**
+ * Rank book candidates by a week of views. Single books only. Books from the last three years always count;
+ * older ones (classics, Top 50, books people added) only while they're spiking, so the list shows what is
+ * being read about now rather than the classics students look up every week.
+ */
 async function booksByViews(db: Db, fromTop: Ranked[], report: Record<string, string | number>): Promise<Ranked[]> {
-  const { data } = await db.from('book_candidates').select('wikidata_id, article');
+  const { data } = await db.from('book_candidates').select('wikidata_id, article, source');
   const article = new Map((data ?? []).map((r) => [r.wikidata_id as string, r.article as string]));
+  const thisYear = new Date().getUTCFullYear();
+  const recent = new Set((data ?? []).filter((r) => r.source === 'recent').map((r) => r.wikidata_id as string));
+  for (const r of fromTop) if (Number(r.year) >= thisYear - 2) recent.add(r.wikidata_id!);
   const topIds = fromTop.map((r) => r.wikidata_id!).filter((id) => !article.has(id));
   for (const [id, a] of await enwikiArticles(topIds)) article.set(id, a);
   if (article.size < 20) throw new Error(`only ${article.size} book candidates`);
@@ -121,7 +131,15 @@ async function booksByViews(db: Db, fromTop: Ranked[], report: Record<string, st
   const byArticle = new Map<string, string>(); // article → wikidata id
   for (const [id, a] of article) byArticle.set(a, id);
   const views = await wikiViews([...byArticle.keys()]);
-  const ranked = [...views].map(([a, v]) => ({ id: byArticle.get(a)!, views: v })).filter((r) => r.views > 0).sort((x, y) => y.views - x.views);
+  // Older books with a busy week: compare it with their usual week.
+  const older = [...views].filter(([a, v]) => !recent.has(byArticle.get(a)!) && v >= SPIKE_MIN_VIEWS).map(([a]) => a);
+  const spiking = new Set<string>();
+  for (const [a, days] of await wikiHistory(older, 60)) if (viewLift(days).lift >= SPIKE) spiking.add(byArticle.get(a)!);
+  report.booksSpiking = spiking.size;
+  const ranked = [...views]
+    .map(([a, v]) => ({ id: byArticle.get(a)!, views: v }))
+    .filter((r) => r.views > 0 && (recent.has(r.id) || spiking.has(r.id)))
+    .sort((x, y) => y.views - x.views);
 
   // Full details for the leaders (books already on the most-read list are known), keeping only real books.
   const known = new Map(fromTop.map((r) => [r.wikidata_id!, r]));

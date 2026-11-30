@@ -6,7 +6,7 @@
 // Titles are only ever written here, with the service role, after re-reading them at the source:
 // the app can't invent or alter catalogue entries.
 import {
-  type Category, type Found, fromMusicBrainz, mbQuery, type MbReleaseGroup, normaliseQuery, parseKey,
+  type Category, cirrusQuery, type Found, fromMusicBrainz, mbQuery, type MbReleaseGroup, normaliseQuery, parseKey,
   rankAlbums, rankByPopularity, type Source,
 } from '../_shared/catalogue.ts';
 import { admin } from '../_shared/admin.ts';
@@ -24,12 +24,42 @@ const CACHE_DAYS = 7;
 const MAX = 15;
 const CATS: Category[] = ['Movies', 'TV shows', 'Books', 'Albums'];
 
-async function searchWikidata(q: string): Promise<Found[]> {
+/** Full-text search limited to films, TV and books (or one of them). Falls back to Wikidata's spelling suggestion. */
+async function fullText(q: string, category: Category | null): Promise<string[]> {
+  const srsearch = cirrusQuery(q, category);
+  if (!srsearch) return [];
+  type Answer = { query?: { search?: { title: string }[]; searchinfo?: { suggestion?: string } } };
+  const ask = async (text: string) =>
+    (await wd({ action: 'query', list: 'search', srsearch: text, srlimit: '20', srprop: '', srinfo: 'suggestion', srnamespace: '0' })) as Answer;
+  let r = await ask(srsearch);
+  let ids = (r.query?.search ?? []).map((x) => x.title).filter((t) => /^Q\d+$/.test(t));
+  const suggestion = r.query?.searchinfo?.suggestion;
+  if (!ids.length && suggestion) {
+    // "yelowstone" -> "yellowstone": keep the kind-of-item filter whatever the suggestion looks like.
+    r = await ask(suggestion.includes('haswbstatement') ? suggestion : `${suggestion} ${srsearch.slice(srsearch.indexOf('haswbstatement'))}`);
+    ids = (r.query?.search ?? []).map((x) => x.title).filter((t) => /^Q\d+$/.test(t));
+  }
+  return ids;
+}
+
+/** Name search: matches the start of a title or alias, across everything (filtered to films, TV and books below). */
+async function prefixSearch(q: string): Promise<string[]> {
   const r = (await wd({ action: 'wbsearchentities', search: q, language: 'en', uselang: 'en', type: 'item', limit: '30' })) as {
     search?: { id: string }[];
   };
-  const ids = (r.search ?? []).map((x) => x.id);
-  return rankByPopularity(await wdRows(ids)).slice(0, MAX);
+  return (r.search ?? []).map((x) => x.id);
+}
+
+/**
+ * Films, TV and books: full-text search (right kind of item, words anywhere in the title) and name search
+ * (half-typed words) side by side; full-text matches first. Either can fail on its own.
+ */
+async function searchWikidata(q: string, category: Category | null): Promise<Found[]> {
+  const [full, prefix] = await Promise.allSettled([fullText(q, category), prefixSearch(q)]);
+  if (full.status === 'rejected' && prefix.status === 'rejected') throw full.reason;
+  const ids = [...new Set([...(full.status === 'fulfilled' ? full.value : []), ...(prefix.status === 'fulfilled' ? prefix.value : [])])].slice(0, 50);
+  const rows = (await wdRows(ids)).filter((r) => !category || r.category === category);
+  return rankByPopularity(rows).slice(0, MAX);
 }
 
 async function searchMusicBrainz(q: string): Promise<Found[]> {
@@ -41,8 +71,9 @@ async function searchMusicBrainz(q: string): Promise<Found[]> {
 
 type Db = ReturnType<typeof admin>;
 
-async function cached(db: Db, source: Source, q: string, run: () => Promise<Found[]>): Promise<Found[]> {
-  const nq = normaliseQuery(q);
+async function cached(db: Db, source: Source, q: string, run: () => Promise<Found[]>, scope = ''): Promise<Found[]> {
+  // Each category is searched separately for films, TV and books, so it has its own cache entry ("drive#TV shows").
+  const nq = normaliseQuery(q) + (scope ? `#${scope}` : '');
   const since = new Date(Date.now() - CACHE_DAYS * 86400000).toISOString();
   const hit = await db.from('catalogue_cache').select('results').eq('source', source).eq('query', nq).gte('fetched_at', since).maybeSingle();
   if (hit.data) return hit.data.results as Found[];
@@ -76,14 +107,14 @@ async function search(db: Db, q: string, category: Category | null) {
   const run = async (s: Source, fn: (q: string) => Promise<Found[]>) => {
     if (!want(s)) return [];
     try {
-      return await cached(db, s, q, () => fn(q));
+      return await cached(db, s, q, () => fn(q), s === 'wikidata' && category ? category : '');
     } catch (e) {
       console.error('catalogue search', s, String(e));
       busy.push(s);
       return [];
     }
   };
-  const [w, m] = await Promise.all([run('wikidata', searchWikidata), run('musicbrainz', searchMusicBrainz)]);
+  const [w, m] = await Promise.all([run('wikidata', (x) => searchWikidata(x, category)), run('musicbrainz', searchMusicBrainz)]);
   let rows = [...w.filter((r) => !category || r.category === category), ...m];
   if (!category) {
     // Mixing films, books and albums: exact title matches first, then the most popular.

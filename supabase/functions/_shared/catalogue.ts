@@ -224,6 +224,19 @@ export function mbQuery(q: string) {
   return `(releasegroup:(${words}) OR artist:(${words})) AND primarytype:album`;
 }
 
+/**
+ * Wikidata full-text search (CirrusSearch) for films, TV and books, limited to the right kinds of item at the source,
+ * so a TV search only looks at TV shows and words in the middle of a title match ("drive to" finds
+ * "Formula 1: Drive to Survive"). Search syntax characters are removed from what the person typed.
+ */
+export function cirrusQuery(q: string, category: Category | null): string | null {
+  const words = q.replace(/[^\p{L}\p{N}' ]+/gu, ' ').trim().replace(/\s+/g, ' ').slice(0, 100);
+  if (!words) return null;
+  const cats = category && category !== 'Albums' ? [category] : (['Movies', 'TV shows', 'Books'] as const);
+  const types = cats.flatMap((c) => [...WD_TYPES[c as Exclude<Category, 'Albums'>]]);
+  return `${words} haswbstatement:${types.map((t) => `P31=${t}`).join('|')}`;
+}
+
 /** Cache key: lower case, single spaces, no stray punctuation. */
 export const normaliseQuery = (q: string) => q.toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, ' ').trim().replace(/\s+/g, ' ').slice(0, 100);
 
