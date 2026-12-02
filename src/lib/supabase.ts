@@ -21,8 +21,31 @@ const timedFetch: typeof fetch = (input, init) => {
   return fetch(input, { ...init, signal: ctrl.signal }).finally(() => clearTimeout(timer));
 };
 
+// After a night in the background the sign-in token has expired, and the first request on waking can go out
+// before the app has renewed it (the server answers 401). Renew it once and send the request again, so the
+// screen loads instead of showing an error until the app is restarted.
+let renewing: Promise<string | null> | null = null;
+const renewToken = () =>
+  (renewing ??= supabase.auth.refreshSession()
+    .then(({ data }) => data.session?.access_token ?? null)
+    .catch(() => null)
+    .finally(() => { setTimeout(() => { renewing = null; }, 0); }));
+
+const authFetch: typeof fetch = async (input, init) => {
+  const res = await timedFetch(input, init);
+  const href = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+  const headers = new Headers(init?.headers);
+  const sent = headers.get('Authorization') ?? '';
+  // Only data and server-function calls made as a signed-in user; never the sign-in calls themselves.
+  if (res.status !== 401 || href.includes('/auth/v1/') || !sent.startsWith('Bearer ') || sent === `Bearer ${key}`) return res;
+  const token = await renewToken();
+  if (!token || `Bearer ${token}` === sent) return res;
+  headers.set('Authorization', `Bearer ${token}`);
+  return timedFetch(input, { ...init, headers });
+};
+
 export const supabase = createClient(url, key, {
-  global: { fetch: timedFetch },
+  global: { fetch: authFetch },
   auth: {
     storage: localStorage,
     autoRefreshToken: true,
