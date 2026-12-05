@@ -21,29 +21,6 @@ const timedFetch: typeof fetch = (input, init) => {
   return fetch(input, { ...init, signal: ctrl.signal }).finally(() => clearTimeout(timer));
 };
 
-// After a night in the background the sign-in token has expired, and the first request on waking can go out
-// before the app has renewed it (the server answers 401). Renew it once and send the request again, so the
-// screen loads instead of showing an error until the app is restarted.
-let renewing: Promise<string | null> | null = null;
-const renewToken = () =>
-  (renewing ??= supabase.auth.refreshSession()
-    .then(({ data }) => data.session?.access_token ?? null)
-    .catch(() => null)
-    .finally(() => { setTimeout(() => { renewing = null; }, 0); }));
-
-const authFetch: typeof fetch = async (input, init) => {
-  const res = await timedFetch(input, init);
-  const href = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
-  const headers = new Headers(init?.headers);
-  const sent = headers.get('Authorization') ?? '';
-  // Only data and server-function calls made as a signed-in user; never the sign-in calls themselves.
-  if (res.status !== 401 || href.includes('/auth/v1/') || !sent.startsWith('Bearer ') || sent === `Bearer ${key}`) return res;
-  const token = await renewToken();
-  if (!token || `Bearer ${token}` === sent) return res;
-  headers.set('Authorization', `Bearer ${token}`);
-  return timedFetch(input, { ...init, headers });
-};
-
 // A spare copy of the sign-in, so a phone that drops it (we've seen this happen while the server still had the
 // sign-in as valid) can quietly restore it instead of sending the person back to the sign-in screen. Kept in the
 // same on-device storage as the sign-in itself, and deleted when the person signs out.
@@ -65,6 +42,72 @@ const authStorage = {
   },
 };
 
+/** The saved sign-in's renewal token, or the spare copy if the saved one is gone. */
+function savedRefreshToken(): string | null {
+  const saved = safe(() => localStorage.getItem(AUTH_KEY), null);
+  const token = saved ? safe(() => (JSON.parse(saved) as { refresh_token?: string }).refresh_token ?? null, null) : null;
+  return token ?? safe(() => localStorage.getItem(SPARE_KEY), null);
+}
+
+/**
+ * Renew the sign-in by asking Supabase directly. The supabase-js library won't retry a renewal for a minute after
+ * one fails (often the first attempt as the phone wakes, before its connection is back), and in that minute every
+ * request goes out signed out ("permission denied"). Tries a few times over a few seconds.
+ * Returns the new access token, or null. A renewal token the server turns down is forgotten.
+ */
+let renewing: Promise<string | null> | null = null;
+export function renewSignIn(): Promise<string | null> {
+  return (renewing ??= (async () => {
+    try {
+      const token = savedRefreshToken();
+      if (!token || signingOut) return null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, attempt * 1500));
+        let res: Response;
+        try {
+          res = await timedFetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
+            method: 'POST',
+            headers: { apikey: key!, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refresh_token: token }),
+          });
+        } catch {
+          continue; // no connection yet: try again shortly
+        }
+        if (res.status >= 400 && res.status < 500) {
+          // The server says this sign-in is over (signed out elsewhere, or too old): forget the spare.
+          safe(() => localStorage.removeItem(SPARE_KEY), undefined);
+          return null;
+        }
+        if (!res.ok) continue;
+        const body = (await res.json()) as { access_token?: string; refresh_token?: string };
+        if (!body.access_token || !body.refresh_token) return null;
+        // Hand the new sign-in to supabase-js (saves it and tells the app, which reloads the person's data).
+        const { data } = await supabase.auth.setSession({ access_token: body.access_token, refresh_token: body.refresh_token });
+        return data.session?.access_token ?? null;
+      }
+      return null;
+    } finally {
+      setTimeout(() => { renewing = null; }, 0);
+    }
+  })());
+}
+
+// A request turned down for want of a sign-in (401), either with an expired one or none at all because the library
+// couldn't renew it: renew it ourselves and send the request once more. Never the sign-in calls themselves, and
+// never for someone who isn't signed in (no renewal token saved on the phone).
+const authFetch: typeof fetch = async (input, init) => {
+  const res = await timedFetch(input, init);
+  if (res.status !== 401) return res;
+  const href = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+  if (href.includes('/auth/v1/') || signingOut || !savedRefreshToken()) return res;
+  const headers = new Headers(init?.headers);
+  const sent = headers.get('Authorization') ?? '';
+  const token = await renewSignIn();
+  if (!token || `Bearer ${token}` === sent) return res;
+  headers.set('Authorization', `Bearer ${token}`);
+  return timedFetch(input, { ...init, headers });
+};
+
 /** Sign out because the person asked to (keeps no spare copy). */
 export async function signOut(options?: { scope: 'local' | 'global' | 'others' }) {
   signingOut = true;
@@ -82,13 +125,8 @@ export async function signOut(options?: { scope: 'local' | 'global' | 'others' }
  * can't be reached, the spare is kept to try again later.
  */
 export async function restoreSignIn(): Promise<boolean> {
-  const token = safe(() => localStorage.getItem(SPARE_KEY), null);
-  if (!token) return false;
-  const { data, error } = await supabase.auth.refreshSession({ refresh_token: token });
-  if (data.session) return true;
-  const status = (error as { status?: number } | null)?.status ?? 0;
-  if (status >= 400 && status < 500) safe(() => localStorage.removeItem(SPARE_KEY), undefined);
-  return false;
+  if (!safe(() => localStorage.getItem(SPARE_KEY), null)) return false;
+  return !!(await renewSignIn());
 }
 
 export const supabase = createClient(url, key, {
