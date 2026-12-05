@@ -193,9 +193,12 @@ export const useApp = create<State>()(
             get().showError(friendlyError(err));
             return;
           }
-          const titleIds: Record<string, number> = {};
+          // Start from the titles other screens have already looked up (Trending, search, friends' lists): this runs
+          // again every time the sign-in is renewed, and dropping them would leave those rows on "Loading…".
+          // A different account starts from empty (see setSession).
+          const titleIds: Record<string, number> = { ...get().titleIds };
           const keyOf: Record<number, string> = {};
-          const custom: Custom = {};
+          const custom: Custom = { ...get().custom };
           const embedded = [...want.data, ...ratings.data].map((r) => (Array.isArray(r.titles) ? r.titles[0] : r.titles) as TitleRow | null);
           for (const t of [...(titles.data as TitleRow[]), ...embedded]) {
             if (!t?.id) continue;
