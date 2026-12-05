@@ -6,7 +6,7 @@ import { Pressable, Switch, View } from 'react-native';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
 import { BackHeader, Disc, H, Page, Row, T } from '../components/ui';
-import { supabase } from '../lib/supabase';
+import { signOut } from '../lib/supabase';
 import { useApp, useMe, wantKeys } from '../state/store';
 import { c, color } from '../theme';
 
@@ -101,7 +101,7 @@ export default function Profile() {
         <Item label="Billing tips and offers" sub="Required reminders, like your trial ending, are always sent" right={<Toggle value={s.settings.remind} onChange={(v) => s.setSetting('remind', v)} />} />
       </Group>
 
-      <Pressable onPress={() => supabase.auth.signOut()} style={{ alignItems: 'center', paddingVertical: 8 }}>
+      <Pressable onPress={() => signOut()} style={{ alignItems: 'center', paddingVertical: 8 }}>
         <T size={15} weight="bold" color={color.a400}>Sign out</T>
       </Pressable>
       <Pressable onPress={() => router.push('/delete-account')} style={{ alignItems: 'center', paddingVertical: 4 }}>

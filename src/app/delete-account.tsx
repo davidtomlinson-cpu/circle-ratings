@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { BackHeader, Btn, Card, H, Page, Row, T } from '../components/ui';
 import { manage, storeName } from '../lib/billing';
-import { friendlyError, supabase } from '../lib/supabase';
+import { friendlyError, signOut, supabase } from '../lib/supabase';
 import { useApp } from '../state/store';
 import { c, color } from '../theme';
 
@@ -33,7 +33,7 @@ export default function DeleteAccount() {
     }
     s.showNotice('Your account and everything in it has been deleted.');
     // The account no longer exists; clear the session on this device only.
-    await supabase.auth.signOut({ scope: 'local' });
+    await signOut({ scope: 'local' });
   };
 
   return (

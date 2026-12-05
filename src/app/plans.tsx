@@ -9,7 +9,7 @@ import { fmtDay } from '../data/model';
 import {
   available, buy, loadPlans, PRIVACY_URL, restore, storeName, syncWithServer, TERMS_URL, type Period, type Plan, type Tier,
 } from '../lib/billing';
-import { supabase } from '../lib/supabase';
+import { signOut } from '../lib/supabase';
 import { useApp } from '../state/store';
 import { c, color } from '../theme';
 
@@ -140,7 +140,7 @@ export default function Plans() {
         {!!TERMS_URL && <Pressable onPress={() => Linking.openURL(TERMS_URL)}><T size={12} color={c.textMuted}>Terms of use</T></Pressable>}
         {!!PRIVACY_URL && <Pressable onPress={() => Linking.openURL(PRIVACY_URL)}><T size={12} color={c.textMuted}>Privacy policy</T></Pressable>}
         <Pressable onPress={() => router.push('/profile')}><T size={12} color={c.textMuted}>Account</T></Pressable>
-        <Pressable onPress={() => supabase.auth.signOut()}><T size={12} color={c.textMuted}>Sign out</T></Pressable>
+        <Pressable onPress={() => signOut()}><T size={12} color={c.textMuted}>Sign out</T></Pressable>
       </Row>
     </Page>
   );

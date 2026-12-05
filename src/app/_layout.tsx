@@ -12,7 +12,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RatingSheet } from '../components/RatingSheet';
 import { ErrorBanner, Toast } from '../components/Toast';
 import { takePendingInvite } from '../lib/invites';
-import { supabase } from '../lib/supabase';
+import { restoreSignIn, supabase } from '../lib/supabase';
 import { useApp } from '../state/store';
 import { color } from '../theme';
 
@@ -20,9 +20,14 @@ function useAuthListener() {
   const setSession = useApp((s) => s.setSession);
   useEffect(() => {
     // Fires INITIAL_SESSION on start, then on every sign-in / sign-out / refresh.
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       // Don't call Supabase inside this callback directly; defer to avoid a deadlock in supabase-js.
-      setTimeout(() => void setSession(session?.user.id ?? null), 0);
+      setTimeout(async () => {
+        // Signed out without asking to (the phone lost the sign-in): try the spare copy before showing sign-in.
+        // A successful restore fires SIGNED_IN, which loads their data as normal.
+        if (!session && (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') && (await restoreSignIn())) return;
+        void setSession(session?.user.id ?? null);
+      }, 0);
     });
     return () => data.subscription.unsubscribe();
   }, [setSession]);

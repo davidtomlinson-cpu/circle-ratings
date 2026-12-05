@@ -44,10 +44,57 @@ const authFetch: typeof fetch = async (input, init) => {
   return timedFetch(input, { ...init, headers });
 };
 
+// A spare copy of the sign-in, so a phone that drops it (we've seen this happen while the server still had the
+// sign-in as valid) can quietly restore it instead of sending the person back to the sign-in screen. Kept in the
+// same on-device storage as the sign-in itself, and deleted when the person signs out.
+const AUTH_KEY = `sb-${new URL(url).hostname.split('.')[0]}-auth-token`; // supabase-js's own default name: unchanged
+const SPARE_KEY = 'sofaclub-auth-spare';
+let signingOut = false;
+const safe = <T,>(fn: () => T, fallback: T) => { try { return fn(); } catch { return fallback; } };
+const authStorage = {
+  getItem: (k: string) => localStorage.getItem(k),
+  setItem: (k: string, v: string) => {
+    localStorage.setItem(k, v);
+    if (k !== AUTH_KEY) return;
+    const token = safe(() => (JSON.parse(v) as { refresh_token?: string }).refresh_token, undefined);
+    if (token) safe(() => localStorage.setItem(SPARE_KEY, token), undefined);
+  },
+  removeItem: (k: string) => {
+    localStorage.removeItem(k);
+    if (k === AUTH_KEY && signingOut) safe(() => localStorage.removeItem(SPARE_KEY), undefined);
+  },
+};
+
+/** Sign out because the person asked to (keeps no spare copy). */
+export async function signOut(options?: { scope: 'local' | 'global' | 'others' }) {
+  signingOut = true;
+  safe(() => localStorage.removeItem(SPARE_KEY), undefined);
+  try {
+    return await supabase.auth.signOut(options);
+  } finally {
+    signingOut = false;
+  }
+}
+
+/**
+ * The sign-in disappeared from the phone but the person didn't sign out: try the spare copy.
+ * Returns true if they're signed back in. A spare the server turns down is deleted; if the server
+ * can't be reached, the spare is kept to try again later.
+ */
+export async function restoreSignIn(): Promise<boolean> {
+  const token = safe(() => localStorage.getItem(SPARE_KEY), null);
+  if (!token) return false;
+  const { data, error } = await supabase.auth.refreshSession({ refresh_token: token });
+  if (data.session) return true;
+  const status = (error as { status?: number } | null)?.status ?? 0;
+  if (status >= 400 && status < 500) safe(() => localStorage.removeItem(SPARE_KEY), undefined);
+  return false;
+}
+
 export const supabase = createClient(url, key, {
   global: { fetch: authFetch },
   auth: {
-    storage: localStorage,
+    storage: authStorage,
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
