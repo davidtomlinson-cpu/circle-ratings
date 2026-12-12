@@ -12,6 +12,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RatingSheet } from '../components/RatingSheet';
 import { ErrorBanner, Toast } from '../components/Toast';
 import { takePendingInvite } from '../lib/invites';
+import { reportUpdateProblems } from '../lib/updateReport';
 import { restoreSignIn, supabase } from '../lib/supabase';
 import { useApp } from '../state/store';
 import { color } from '../theme';
@@ -87,14 +88,19 @@ function useLatestUpdate() {
     if (__DEV__ || !Updates.isEnabled) return;
     const started = Date.now();
     void (async () => {
+      let checkError: string | null = null;
       try {
         const check = await Updates.checkForUpdateAsync();
-        if (!check.isAvailable) return;
-        const got = await Updates.fetchUpdateAsync();
-        if (got.isNew && Date.now() - started < 6000) await Updates.reloadAsync();
-      } catch {
+        if (check.isAvailable) {
+          const got = await Updates.fetchUpdateAsync();
+          if (got.isNew && Date.now() - started < 6000) await Updates.reloadAsync();
+        }
+      } catch (e) {
         // No signal or the update server is down: carry on with the version we have.
+        checkError = String((e as Error)?.message ?? e);
       }
+      // If anything went wrong with updates on this phone, tell our server why (after sign-in has settled).
+      setTimeout(() => void reportUpdateProblems(checkError), 15000);
     })();
   }, []);
 }
