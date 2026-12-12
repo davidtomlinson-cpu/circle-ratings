@@ -15,6 +15,7 @@ export default function SignUp() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sentTo, setSentTo] = useState('');
+  const [resetNote, setResetNote] = useState('');
 
   const valid = name.trim().length > 0 && EMAIL.test(email.trim()) && password.length >= 8;
 
@@ -33,13 +34,27 @@ export default function SignUp() {
     if (!data.session) setSentTo(email.trim());
   };
 
+  const resetPassword = async () => {
+    setResetNote('');
+    const { error: e } = await supabase.auth.resetPasswordForEmail(sentTo);
+    setResetNote(e ? friendlyError(e) : `If there’s an account for ${sentTo}, a link to set a new password is on its way.`);
+  };
+
   if (sentTo) {
+    // Supabase sends nothing when the email already has an account (so strangers can't check who has one),
+    // so say so here rather than leave someone waiting for a link that isn't coming.
     return (
       <Page>
         <BackHeader title="" />
         <H size={30}>Check your email</H>
-        <T size={15} color={c.textSoft}>We’ve sent a link to {sentTo}. Tap it to confirm your account, then come back and sign in.</T>
+        <T size={15} color={c.textSoft}>If {sentTo} is new to SofaClub, we’ve sent it a link. Tap it to confirm your account, then come back and sign in.</T>
+        <Card style={{ gap: 6 }}>
+          <T size={14} weight="bold">Already have an account with this email?</T>
+          <T size={13} color={c.textSoft}>Then we won’t send a new link. Sign in with your password instead, or set a new one if you’ve forgotten it.</T>
+        </Card>
         <Btn label="Go to sign in" onPress={() => router.replace('/sign-in')} />
+        <Btn kind="secondary" label="Reset my password" onPress={resetPassword} />
+        {!!resetNote && <T size={13} color={c.textSoft} center>{resetNote}</T>}
       </Page>
     );
   }
