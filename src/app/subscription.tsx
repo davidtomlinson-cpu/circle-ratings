@@ -95,7 +95,13 @@ export default function Subscription() {
           <T size={12} color={c.textMuted}>Upgrades start straight away. Changes to a cheaper plan apply from your next billing date.</T>
           {!!msg && <T size={13} color={color.a300}>{msg}</T>}
           {a?.source === 'own' && (
-            <Btn label={a.will_renew ? 'Manage or cancel' : 'Resubscribe or manage'} kind="secondary" onPress={() => manage(a.store)} />
+            <Btn label={a.will_renew ? 'Manage or cancel' : 'Resubscribe or manage'} kind="secondary" onPress={async () => {
+              if (!(await manage(a.store))) {
+                setMsg(a.store === 'play_store'
+                  ? 'Couldn’t open Google Play. Open the Play Store, tap your profile picture, then Payments and subscriptions, then Subscriptions.'
+                  : 'Couldn’t open the App Store. Open Settings, tap your name, then Subscriptions.');
+              }
+            }} />
           )}
         </>
       )}

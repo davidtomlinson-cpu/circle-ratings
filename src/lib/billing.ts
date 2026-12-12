@@ -151,20 +151,31 @@ export async function restore(): Promise<BuyResult> {
   }
 }
 
-/** Store-owned cancel/manage screen. Cancelling always happens in the store, never in our app. */
-export async function manage(store?: string | null) {
-  if (available()) {
+/**
+ * Store-owned cancel/manage screen. Cancelling always happens in the store, never in our app.
+ * Android goes straight to Google Play's subscriptions page (RevenueCat's manage sheet is iPhone-only).
+ * Returns false if nothing could be opened, so the screen can tell the person how to get there themselves.
+ */
+export async function manage(store?: string | null, productId?: string | null): Promise<boolean> {
+  const android = store === 'play_store' || (!store && Platform.OS === 'android');
+  if (!android && Platform.OS === 'ios' && available()) {
     try {
       await Purchases.showManageSubscriptions();
-      return;
+      return true;
     } catch {
       // fall through to the store's web page
     }
   }
-  const url = store === 'play_store' || Platform.OS === 'android'
-    ? 'https://play.google.com/store/account/subscriptions?package=com.davala.circleratings'
+  const sku = productId?.split(':')[0];
+  const url = android
+    ? `https://play.google.com/store/account/subscriptions?package=com.davala.circleratings${sku ? `&sku=${encodeURIComponent(sku)}` : ''}`
     : 'https://apps.apple.com/account/subscriptions';
-  await Linking.openURL(url).catch(() => {});
+  try {
+    await Linking.openURL(url);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export const storeName = (store?: string | null) =>
