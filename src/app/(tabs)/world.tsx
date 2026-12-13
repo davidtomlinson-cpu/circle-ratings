@@ -83,7 +83,7 @@ export default function World() {
       )}
       {!w.error && !w.loading && !w.rows.length && (
         <T size={14} color={c.textMuted} center style={{ paddingVertical: 20 }}>
-          Nothing here yet. A title shows up once at least 3 people have loved it.
+          Nothing here yet. A title shows up once at least 3 people have loved it from their watchlist.
         </T>
       )}
 
