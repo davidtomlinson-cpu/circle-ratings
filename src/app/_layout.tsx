@@ -9,6 +9,7 @@ import * as Updates from 'expo-updates';
 import { useEffect } from 'react';
 import { AppState, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { InvitePrompt } from '../components/InvitePrompt';
 import { RatingSheet } from '../components/RatingSheet';
 import { ErrorBanner, Toast } from '../components/Toast';
 import { takePendingInvite } from '../lib/invites';
@@ -160,6 +161,7 @@ export default function RootLayout() {
           <Stack.Screen name="family-join" />
         </Stack>
         {signedIn && <RatingSheet />}
+        {signedIn && <InvitePrompt />}
         <Toast />
         <ErrorBanner />
       </View>
