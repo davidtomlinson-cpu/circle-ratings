@@ -2,6 +2,14 @@
 
 Copy each field into App Store Connect → Apps → SofaClub. Character limits are Apple's.
 
+## Next iOS version: to change
+
+Apple only allows these with a new app version. The old github.io addresses forward to sofaclub.online until then, so don't delete or rename the circle-ratings GitHub repository.
+
+- App Privacy → Privacy Policy URL: `https://sofaclub.online/privacy/`
+- Version page → Marketing URL: `https://sofaclub.online`
+- Version page → Support URL: `https://sofaclub.online`
+
 ## App Information (left menu, General → App Information)
 
 | Field | Value |
