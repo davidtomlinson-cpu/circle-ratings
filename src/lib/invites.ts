@@ -20,7 +20,7 @@ export function normaliseFamilyCode(raw: string) {
 
 // Invite links are ordinary https links so WhatsApp, Messages and email make them tappable.
 // The web page opens the app (sofaclub://…) or offers the download if it isn't installed.
-const WEB = 'https://davidtomlinson-cpu.github.io/circle-ratings';
+const WEB = 'https://sofaclub.online';
 const scheme = String(Constants.expoConfig?.scheme ?? 'sofaclub');
 const schemeParam = scheme === 'sofaclub' ? '' : `&s=${scheme}`;
 

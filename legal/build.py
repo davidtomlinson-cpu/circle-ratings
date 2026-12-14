@@ -28,8 +28,11 @@ for slug, title in [('terms', 'SofaClub Terms of Use'), ('privacy', 'SofaClub Pr
     (d / 'index.html').write_text(html_out)
 # Home page: the public landing page. SITE is the address used in share previews (argv[3], optional).
 import shutil
-site = (sys.argv[3] if len(sys.argv) > 3 else 'https://davidtomlinson-cpu.github.io/circle-ratings').rstrip('/')
+site = (sys.argv[3] if len(sys.argv) > 3 else 'https://sofaclub.online').rstrip('/')
 home = (here / 'site' / 'index.html').read_text().replace('{{SITE}}', site).replace('{{EMAIL}}', html.escape(email))
 (out / 'index.html').write_text(home)
 shutil.copytree(here / 'site' / 'img', out / 'img', dirs_exist_ok=True)
 (out / '.nojekyll').write_text('')
+# Custom domain for GitHub Pages; the old github.io address forwards here.
+host = site.split('://', 1)[1].split('/')[0]
+if not host.endswith('github.io'): (out / 'CNAME').write_text(host + '\n')
