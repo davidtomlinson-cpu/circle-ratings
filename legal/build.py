@@ -1,4 +1,4 @@
-"""Builds the public terms and privacy pages from legal/*.html bodies. Run: python3 legal/build.py <email> <outdir>"""
+"""Builds the public terms and privacy pages from legal/*.html bodies. Run: python3 legal/build.py <email> <outdir> [site-url]"""
 import sys, pathlib, html
 here = pathlib.Path(__file__).parent
 email, out = sys.argv[1], pathlib.Path(sys.argv[2])
@@ -26,9 +26,10 @@ for slug, title in [('terms', 'SofaClub Terms of Use'), ('privacy', 'SofaClub Pr
     html_out = page(title, (here / f'{slug}.html').read_text())
     if slug in ('auth', 'i', 'f'): html_out = html_out.replace(f'<p class="meta">Last updated {UPDATED}</p>', '')
     (d / 'index.html').write_text(html_out)
-(out / 'index.html').write_text(f"""<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SofaClub</title><style>{CSS}</style></head><body><main><h1>SofaClub</h1>
-<p class="meta">Rate films, TV, books and albums with your family and friends.</p>
-<p><a href="terms/">Terms of use</a></p><p><a href="privacy/">Privacy policy</a></p>
-<p>Help and questions: {{EMAIL}}</p></main></body></html>""".replace('{EMAIL}', f'<a href="mailto:{html.escape(email)}">{html.escape(email)}</a>'))
+# Home page: the public landing page. SITE is the address used in share previews (argv[3], optional).
+import shutil
+site = (sys.argv[3] if len(sys.argv) > 3 else 'https://davidtomlinson-cpu.github.io/circle-ratings').rstrip('/')
+home = (here / 'site' / 'index.html').read_text().replace('{{SITE}}', site).replace('{{EMAIL}}', html.escape(email))
+(out / 'index.html').write_text(home)
+shutil.copytree(here / 'site' / 'img', out / 'img', dirs_exist_ok=True)
 (out / '.nojekyll').write_text('')
