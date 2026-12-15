@@ -1,4 +1,5 @@
-// Paywall / "Step 2 of 2: Try everything free for 7 days". Shown to signed-in people without access.
+// Paywall. Shown to signed-in people without access. The headline, steps and small print follow whatever
+// introductory offer the store gives this person: a free trial, a discounted first month (e.g. 99p), or both.
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Linking, Platform, Pressable, View } from 'react-native';
@@ -7,7 +8,7 @@ import { PeriodSwitch, PlanCards } from '../components/PlanPicker';
 import { Btn, Card, Disc, H, Page, Row, T } from '../components/ui';
 import { fmtDay } from '../data/model';
 import {
-  available, buy, loadPlans, PRIVACY_URL, restore, storeName, syncWithServer, TERMS_URL, type Period, type Plan, type Tier,
+  available, buy, introPhrase, loadPlans, nicePrice, PRIVACY_URL, restore, storeName, syncWithServer, TERMS_URL, type Period, type Plan, type Tier,
 } from '../lib/billing';
 import { signOut } from '../lib/supabase';
 import { useApp } from '../state/store';
@@ -37,8 +38,19 @@ export default function Plans() {
   }, []);
 
   const plan = plans?.find((p) => p.tier === tier && p.period === period);
-  const trial = !!plan?.trialEligible;
+  const offer = plan?.offer ?? null;
+  const freeDays = offer?.freeDays ?? 0;
+  const trial = freeDays > 0;
+  const intro = offer ? introPhrase(offer, period) : ''; // e.g. "99p for your first month"
   const per = period === 'year' ? 'year' : 'month';
+  const headline = trial && intro
+    ? `Free for ${freeDays} days, then ${intro}`
+    : trial
+      ? `Try everything free for ${freeDays} days`
+      : intro
+        ? intro.replace(/^(.+?) for your first (.+)$/, (_, price: string, what: string) => `Your first ${what} for ${price}`)
+        : 'Choose your plan';
+  const firstCharge = offer?.introPrice ? nicePrice(offer.introPrice) : '';
 
   const start = async () => {
     if (!plan || busy) return;
@@ -74,8 +86,8 @@ export default function Plans() {
     <Page>
       <Logo mark={56} text={26} />
       <View>
-        <H size={32}>{trial ? 'Try everything free for 7 days' : 'Choose your plan'}</H>
-        <T size={13} color={c.textMuted}>{trial ? 'Step 2 of 2' : 'Your ratings and lists are kept safe'}</T>
+        <H size={32}>{headline}</H>
+        <T size={13} color={c.textMuted}>{trial || intro ? 'Step 2 of 2' : 'Your ratings and lists are kept safe'}</T>
       </View>
 
       {trial && (
@@ -83,8 +95,8 @@ export default function Plans() {
         <Row gap={8} style={{ alignItems: 'flex-start' }}>
           {[
             { n: '1', bg: color.a400, title: 'Today', sub: 'Full access' },
-            { n: '5', bg: color.s400, title: `Day 5 · ${fmtDay(addDays(5))}`, sub: 'We’ll remind you' },
-            { n: '7', bg: color.n400, title: `Day 7 · ${fmtDay(addDays(7))}`, sub: 'Plan starts' },
+            { n: String(Math.max(1, freeDays - 2)), bg: color.s400, title: `Day ${Math.max(1, freeDays - 2)} · ${fmtDay(addDays(Math.max(1, freeDays - 2)))}`, sub: 'We’ll remind you' },
+            { n: String(freeDays), bg: color.n400, title: `Day ${freeDays} · ${fmtDay(addDays(freeDays))}`, sub: intro ? `${firstCharge} first ${per}` : 'Plan starts' },
           ].map((x) => (
             <View key={x.n} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
               <Disc size={26} bg={x.bg} fg={c.ink} label={x.n} display={false} />
@@ -93,6 +105,13 @@ export default function Plans() {
             </View>
           ))}
         </Row>
+      )}
+
+      {!trial && !!intro && !!plan && (
+        <Card bg={color.a800} style={{ padding: 14 }}>
+          <T size={14} weight="bold" color={color.a100}>{firstCharge} today, full access straight away.</T>
+          <T size={13} color={color.a200}>Then {plan.priceString} a {per}. Cancel any time.</T>
+        </Card>
       )}
 
       <PeriodSwitch value={period} onChange={setPeriod} />
@@ -118,7 +137,7 @@ export default function Plans() {
       {/* No button until a real plan has loaded: otherwise it reads "Subscribe for  a month". */}
       {!!plan && (
         <Btn
-          label={busy ? 'Please wait…' : trial ? 'Start my free trial' : `Subscribe for ${plan.priceString} a ${per}`}
+          label={busy ? 'Please wait…' : trial ? 'Start my free trial' : intro ? `Start for ${firstCharge}` : `Subscribe for ${plan.priceString} a ${per}`}
           disabled={busy || !available()}
           onPress={start}
         />
@@ -127,8 +146,10 @@ export default function Plans() {
       <T size={12} color={c.textMuted} center>
         {plan
           ? trial
-            ? `No charge today. Cancel before ${fmtDay(addDays(7))} and you won’t pay. After that it’s ${plan.priceString} a ${per}, renewing automatically until you cancel in ${storeName()} settings.`
-            : `${plan.priceString} a ${per}, renewing automatically until you cancel. Cancel anytime in ${storeName()} settings.`
+            ? `No charge today. Cancel before ${fmtDay(addDays(freeDays))} and you won’t pay. After that it’s ${intro ? `${intro}, then ` : ''}${plan.priceString} a ${per}, renewing automatically until you cancel in ${storeName()} settings.`
+            : intro
+              ? `You’ll pay ${intro.replace(' for your first', ' today for your first')}. After that it’s ${plan.priceString} a ${per}, renewing automatically until you cancel in ${storeName()} settings.`
+              : `${plan.priceString} a ${per}, renewing automatically until you cancel. Cancel anytime in ${storeName()} settings.`
           : ''}
       </T>
 

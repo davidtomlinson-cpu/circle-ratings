@@ -30,10 +30,48 @@ export type Plan = {
   period: Period;
   price: number;
   priceString: string;
-  trialEligible: boolean;
+  trialEligible: boolean; // this person gets a free period first
+  offer: Offer | null; // what the store will give this person before the full price, if anything
   pkg: PurchasesPackage | null; // null = preview only, can't buy
   productId: string | null;
 };
+
+/**
+ * A store introductory offer, read from the store rather than assumed: a free period, a discounted
+ * price for the first few billing periods (e.g. "first month for 99p"), or Play's free-then-discounted.
+ */
+export type Offer = {
+  freeDays: number; // 0 = no free period
+  introPrice: string | null; // e.g. "£0.99" per billing period, null = no discounted price
+  introPeriods: number; // how many billing periods at introPrice
+  introDays: number; // total length of the discounted stretch in days
+};
+
+type Dur = { unit: string; value: number };
+const days = ({ unit, value }: Dur) =>
+  value * ({ DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 } as Record<string, number>)[unit.toUpperCase()] || 0;
+
+function offerOf(p: PurchasesPackage, eligible: boolean): Offer | null {
+  if (!eligible) return null;
+  const opt = p.product.defaultOption; // Play: the best offer Google says this person may have
+  if (opt) {
+    const free = opt.freePhase;
+    const intro = opt.introPhase;
+    const introCycles = intro?.billingCycleCount ?? 1;
+    const o: Offer = {
+      freeDays: free ? days(free.billingPeriod) * (free.billingCycleCount ?? 1) : 0,
+      introPrice: intro ? intro.price.formatted : null,
+      introPeriods: intro ? introCycles : 0,
+      introDays: intro ? days(intro.billingPeriod) * introCycles : 0,
+    };
+    return o.freeDays || o.introPrice ? o : null;
+  }
+  const ip = p.product.introPrice; // App Store: one introductory offer per plan
+  if (!ip) return null;
+  const len = days({ unit: ip.periodUnit, value: ip.periodNumberOfUnits });
+  if (ip.price === 0) return { freeDays: len * ip.cycles, introPrice: null, introPeriods: 0, introDays: 0 };
+  return { freeDays: 0, introPrice: ip.priceString, introPeriods: ip.cycles, introDays: len * ip.cycles };
+}
 
 const KEY = Platform.select({
   ios: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY,
@@ -86,7 +124,7 @@ export async function loadPlans(): Promise<Plan[]> {
     return TIERS.flatMap(({ tier }) =>
       (['month', 'year'] as Period[]).map((period) => ({
         tier, period, price: FALLBACK_PRICES[tier][period], priceString: `£${FALLBACK_PRICES[tier][period].toFixed(2)}`,
-        trialEligible: true, pkg: null, productId: null,
+        trialEligible: true, offer: { freeDays: 7, introPrice: null, introPeriods: 0, introDays: 0 }, pkg: null, productId: null,
       })),
     );
   }
@@ -106,10 +144,15 @@ export async function loadPlans(): Promise<Plan[]> {
     const id = p.product.identifier;
     const tier = tierOf(id);
     if (!tier) continue;
-    const trialEligible = Platform.OS === 'ios'
+    // iOS asks Apple who may have the introductory offer; Play only lists offers the person is eligible for.
+    const eligible = Platform.OS === 'ios'
       ? eligibility[id]?.status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE
-      : !!p.product.introPrice; // Play only offers the free phase to eligible users
-    plans.push({ tier, period: periodOf(id), price: p.product.price, priceString: p.product.priceString, trialEligible, pkg: p, productId: id });
+      : true;
+    const offer = offerOf(p, eligible);
+    plans.push({
+      tier, period: periodOf(id), price: p.product.price, priceString: p.product.priceString,
+      trialEligible: !!offer?.freeDays, offer, pkg: p, productId: id,
+    });
   }
   return plans;
 }
@@ -191,3 +234,19 @@ export function annualSaving(plans: Plan[], tier: Tier) {
 
 export const TERMS_URL = process.env.EXPO_PUBLIC_TERMS_URL || '';
 export const PRIVACY_URL = process.env.EXPO_PUBLIC_PRIVACY_URL || '';
+
+/** "£0.99" → "99p"; anything else as the store wrote it. */
+export const nicePrice = (s: string) => {
+  const m = s.match(/^£0\.(\d\d)$/);
+  return m ? `${Number(m[1])}p` : s;
+};
+
+/** "99p for your first month", "99p a month for your first 3 months", "£9.99 for your first year". */
+export function introPhrase(o: Offer, period: Period) {
+  if (!o.introPrice) return '';
+  const price = nicePrice(o.introPrice);
+  const unit = period === 'year' ? 'year' : 'month';
+  return o.introPeriods > 1
+    ? `${price} a ${unit} for your first ${o.introPeriods} ${unit}s`
+    : `${price} for your first ${unit}`;
+}

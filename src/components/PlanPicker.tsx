@@ -1,5 +1,5 @@
 import { Pressable, View } from 'react-native';
-import { annualSaving, TIERS, type Period, type Plan, type Tier } from '../lib/billing';
+import { annualSaving, introPhrase, TIERS, type Period, type Plan, type Tier } from '../lib/billing';
 import { c, color } from '../theme';
 import { Row, T } from './ui';
 
@@ -33,7 +33,9 @@ export function PlanCards({ plans, period, value, onChange, current }: {
         const on = value === t.tier;
         const save = period === 'year' ? annualSaving(plans, t.tier) : 0;
         const title = t.places > 1 ? `${t.name} · up to ${t.places}` : t.name;
-        const sub = `${plan.priceString} a ${period === 'year' ? 'year' : 'month'}${t.codes ? ` · ${t.codes} invite codes` : ''}`;
+        const intro = plan.offer ? introPhrase(plan.offer, period) : '';
+        const full = `${plan.priceString} a ${period === 'year' ? 'year' : 'month'}`;
+        const sub = `${intro ? `${intro[0].toUpperCase()}${intro.slice(1)}, then ${full}` : full}${t.codes ? ` · ${t.codes} invite codes` : ''}`;
         return (
           <Pressable
             key={t.tier}
