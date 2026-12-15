@@ -15,7 +15,13 @@ App ID everywhere: **`com.davala.circleratings`**
 | Extended family | £9.99/month | 10 | `cr_extended_monthly` | subscription `cr_extended`, base plan `monthly` |
 | Extended family | £99.99/year | 10 | `cr_extended_annual` | subscription `cr_extended`, base plan `annual` |
 
-Every product gets a **7-day free trial** for new subscribers. The server works out the plan from the `cr_individual` / `cr_family` / `cr_extended` part of the ID, so keep those exactly as written.
+Every product gets a **7-day free trial** for new subscribers.
+
+**Christmas 2026 offer (monthly plans only).** Until 6 January 2027 the monthly plans give new subscribers their first month for 99p instead:
+- Google Play: offer `christmas99` on each monthly base plan (7 days free, then a single payment of £0.99 for 1 month), ending 7 Jan 2027 00:00 UTC. The old `trial` offers are deactivated; new `trial2027` offers (7 days free) start 7 Jan 2027 00:00 UTC.
+- App Store: a Pay as you go offer, 1 month at £0.99, ending 6 Jan 2027, followed by a Free 1-week offer from 7 Jan 2027 with no end date.
+- The app reads whichever offer the store gives each person and words the paywall to match, so nothing in the app changes on 7 January.
+- Annual plans keep the plain 7-day free trial throughout. The server works out the plan from the `cr_individual` / `cr_family` / `cr_extended` part of the ID, so keep those exactly as written.
 
 ## 1. Apple: App Store Connect (about 45 minutes)
 
