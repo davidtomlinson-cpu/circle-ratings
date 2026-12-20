@@ -21,10 +21,11 @@ def page(title, body):
 <h1>{title}</h1><p class="meta">Last updated {UPDATED}</p>
 {body}
 </main></body></html>"""
-for slug, title in [('terms', 'SofaClub Terms of Use'), ('privacy', 'SofaClub Privacy Policy'), ('delete-account', 'Delete your SofaClub account'), ('auth', 'SofaClub'), ('i', 'You’re invited to a SofaClub circle'), ('f', 'You’ve been added to a SofaClub family plan')]:
+for slug, title in [('terms', 'SofaClub Terms of Use'), ('privacy', 'SofaClub Privacy Policy'), ('delete-account', 'Delete your SofaClub account'), ('auth', 'SofaClub'), ('i', 'You’re invited to a SofaClub circle'), ('f', 'You’ve been added to a SofaClub family plan'), ('pass', 'Your free SofaClub membership')]:
     d = out / slug; d.mkdir(parents=True, exist_ok=True)
     html_out = page(title, (here / f'{slug}.html').read_text())
-    if slug in ('auth', 'i', 'f'): html_out = html_out.replace(f'<p class="meta">Last updated {UPDATED}</p>', '')
+    if slug == 'pass': html_out = html_out.replace('<title>', '<meta name="robots" content="noindex"><title>')
+    if slug in ('auth', 'i', 'f', 'pass'): html_out = html_out.replace(f'<p class="meta">Last updated {UPDATED}</p>', '')
     (d / 'index.html').write_text(html_out)
 # Home page: the public landing page. SITE is the address used in share previews (argv[3], optional).
 import shutil
