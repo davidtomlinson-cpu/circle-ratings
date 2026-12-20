@@ -1,0 +1,102 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Your free SofaClub membership</title><style>
+:root{--bg:#fbf7f2;--text:#231a15;--muted:#6b5d54;--line:#e6dcd2;--accent:#b5452f;--th:#f3ebe2}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1411;--text:#f2e9e1;--muted:#b3a397;--line:#3a2f29;--accent:#f08a6d;--th:#261d18}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:32px 16px 64px}h1{font-size:30px;line-height:1.2;margin:0 0 4px}
+h2{font-size:20px;margin:36px 0 8px}.meta{color:var(--muted);margin:0 0 24px}a{color:var(--accent)}
+nav{display:flex;gap:16px;margin-bottom:28px;font-size:14px}table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px}
+th,td{border:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}th{background:var(--th)}
+.wrap{overflow-x:auto}li{margin:4px 0}
+</style></head><body><main>
+<nav><a href="../">SofaClub</a><a href="../terms/">Terms of use</a><a href="../privacy/">Privacy policy</a></nav>
+<h1>Your free SofaClub membership</h1>
+<div id="intro">
+<p style="font-size:18px">You’ve been given a free SofaClub membership. No card, no trial, nothing to cancel. It’s yours to keep.</p>
+<p>Create your account below, then download the app and sign in.</p>
+</div>
+<div id="msg"></div>
+<form id="f" hidden novalidate>
+<label>Your name<input id="name" autocomplete="name" maxlength="60" required></label>
+<label>Email<input id="email" type="email" autocomplete="email" inputmode="email" required></label>
+<label>Choose a password<input id="pw" type="password" autocomplete="new-password" minlength="8" required placeholder="8 or more characters"></label>
+<p class="small">Already have a SofaClub account? Use the same email and your existing password, and we’ll add the membership to it.</p>
+<button id="go" type="submit">Get my free membership</button>
+<p id="err" role="alert"></p>
+<p class="small">By signing up you agree to the <a href="../terms/">Terms of use</a> and <a href="../privacy/">Privacy policy</a>.</p>
+</form>
+<div id="done" hidden>
+<h2>You’re in</h2>
+<p id="doneText"></p>
+<p><a class="btn" href="https://apps.apple.com/gb/app/id6837823830">Download on the App Store</a></p>
+<p><a class="btn" href="https://play.google.com/store/apps/details?id=com.davala.circleratings">Get it on Google Play</a></p>
+<p id="paying" class="note" hidden></p>
+</div>
+<style>
+form label{display:block;font-weight:600;margin:14px 0 0}
+form input{display:block;width:100%;margin-top:6px;padding:12px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--text)}
+#go,.btn{display:inline-block;margin-top:18px;padding:14px 26px;border-radius:28px;border:0;background:var(--accent);color:#fff;text-decoration:none;font-weight:700;font-size:17px;cursor:pointer}
+#go[disabled]{opacity:.6;cursor:default}
+#err{color:var(--accent);font-weight:600}
+.small{font-size:14px;color:var(--muted)}
+.note{padding:12px;border:1px solid var(--line);border-radius:10px}
+</style>
+<script>
+(function () {
+  var FN = 'https://fkyhmaorcrqzdbvktvcv.supabase.co/functions/v1/free-pass';
+  var KEY = 'sb_publishable_WKB3UuT0h1z-5xsOpmNrVQ_MoJxc_Zz';
+  var $ = function (id) { return document.getElementById(id); };
+  // The code is in the # part of the link, so it never reaches server logs.
+  var code = (location.hash.replace('#', '') || new URLSearchParams(location.search).get('c') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+  var call = function (body) {
+    return fetch(FN, { method: 'POST', headers: { 'content-type': 'application/json', apikey: KEY }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); });
+  };
+  var stop = function (h) { $('intro').hidden = true; $('msg').innerHTML = h; };
+  var NOT_VALID = '<h2>This link isn’t working</h2><p>It may have been switched off or mistyped. Ask the person who sent it for a new one.</p>';
+  var FULL = '<h2>All the free memberships on this link have gone</h2><p>Ask the person who sent it whether they have another.</p>';
+  if (!code) return stop(NOT_VALID);
+  $('msg').innerHTML = '<p>Checking your link…</p>';
+  call({ code: code, check: true }).then(function (r) {
+    $('msg').innerHTML = '';
+    if (r.result === 'full') return stop(FULL);
+    if (r.result !== 'ok') return stop(NOT_VALID);
+    $('f').hidden = false;
+  }).catch(function () { $('msg').innerHTML = '<p>Couldn’t reach SofaClub. Check your connection and reload the page.</p>'; });
+
+  $('f').onsubmit = function (e) {
+    e.preventDefault();
+    var name = $('name').value.trim(), email = $('email').value.trim(), pw = $('pw').value;
+    $('err').textContent = '';
+    if (!name) return ($('err').textContent = 'Please add your name.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return ($('err').textContent = 'That email doesn’t look right.');
+    if (pw.length < 8) return ($('err').textContent = 'Your password needs 8 or more characters.');
+    $('go').disabled = true; $('go').textContent = 'Setting you up…';
+    call({ code: code, name: name, email: email, password: pw }).then(function (r) {
+      $('go').disabled = false; $('go').textContent = 'Get my free membership';
+      if (r.result === 'granted' || r.result === 'already') {
+        $('intro').hidden = true; $('f').hidden = true; $('done').hidden = false;
+        $('doneText').textContent = r.existing
+          ? 'Your free membership is now on your account. Open SofaClub (close and reopen it if it’s already running) and you’ll have full access.'
+          : 'Your account is ready and your membership is free for good. Download SofaClub, tap Sign in, and use ' + email + ' and the password you just chose.';
+        if (r.paying) {
+          $('paying').hidden = false;
+          $('paying').textContent = 'You also have a paid subscription through the ' + (r.store === 'app_store' ? 'App Store' : 'Google Play store') + '. You don’t need it any more, so cancel it in your ' + (r.store === 'app_store' ? 'iPhone Settings → your name → Subscriptions' : 'Play Store → Payments & subscriptions') + ' to stop being charged.';
+        }
+        history.replaceState(null, '', location.pathname);
+        return;
+      }
+      if (r.result === 'wrong_password') return ($('err').textContent = 'There’s already a SofaClub account with this email, and that’s not its password. Try again, or reset your password in the app.');
+      if (r.result === 'weak_password') return ($('err').textContent = 'Please choose a stronger password.');
+      if (r.result === 'full') return stop(FULL);
+      if (r.result === 'invalid') return stop(NOT_VALID);
+      $('err').textContent = 'Something went wrong. Please try again in a minute.';
+    }).catch(function () {
+      $('go').disabled = false; $('go').textContent = 'Get my free membership';
+      $('err').textContent = 'Couldn’t reach SofaClub. Check your connection and try again.';
+    });
+  };
+})();
+</script>
+
+</main></body></html>
