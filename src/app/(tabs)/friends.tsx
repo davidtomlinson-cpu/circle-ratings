@@ -4,7 +4,8 @@ import { useCallback, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import { matches } from '../../components/FilterField';
 import { Icon } from '../../components/Icon';
-import { Btn, Disc, H, Page, Row, T } from '../../components/ui';
+import { InviteCard } from '../../components/InviteCard';
+import { Disc, H, Page, Row, T } from '../../components/ui';
 import { item } from '../../data/model';
 import { useApp, useTitles } from '../../state/store';
 import { c, color } from '../../theme';
@@ -24,6 +25,8 @@ export default function Friends() {
         <H size={26}>Friends</H>
         <T size={13} color={c.textSoft}>Your circle. Tap someone to see their list and hearts.</T>
       </View>
+
+      <InviteCard />
 
       {circle.length > 3 && (
         <Row gap={8} style={{ height: 46, borderRadius: 23, borderWidth: 2, borderColor: color.n700, backgroundColor: color.n800, paddingHorizontal: 14 }}>
@@ -75,7 +78,6 @@ export default function Friends() {
       )}
       {!!circle.length && !shown.length && <T size={14} color={c.textMuted} center>No one in your circle matches “{q.trim()}”.</T>}
 
-      <Btn label="Invite friends and family" icon="userPlus" onPress={() => router.push('/invite')} />
       <Pressable onPress={() => router.push('/privacy')} style={{ alignItems: 'center' }}>
         <T size={14} weight="bold" color={color.a300}>Choose who can see your list</T>
       </Pressable>

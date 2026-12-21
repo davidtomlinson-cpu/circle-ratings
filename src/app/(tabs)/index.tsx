@@ -2,6 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Icon, type IconName } from '../../components/Icon';
+import { InviteCard } from '../../components/InviteCard';
 import { RateBtn, TitleRow } from '../../components/TitleRow';
 import { Card, Disc, H, HeartGlyph, Page, Row, RoundIcon, SectionLabel, T, ChipRow } from '../../components/ui';
 import { notifText, type Notif } from '../../lib/notifications';
@@ -87,6 +88,8 @@ export default function Today() {
           <Icon name="chevronRight" size={18} />
         </Row>
       </Card>
+
+      <InviteCard />
 
       <Card style={{ gap: 6 }}>
         <SectionLabel right={<Pressable onPress={() => router.push('/myclub?view=watchlist')}><T size={12} weight="bold" color={c.link}>See all</T></Pressable>}>
