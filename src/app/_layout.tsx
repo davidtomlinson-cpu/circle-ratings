@@ -137,6 +137,7 @@ export default function RootLayout() {
             <Stack.Screen name="invite" />
             <Stack.Screen name="contacts" />
             <Stack.Screen name="friend/[id]" />
+            <Stack.Screen name="friend-circle/[id]" />
             <Stack.Screen name="top20" />
             <Stack.Screen name="subscription" />
             <Stack.Screen name="family" />

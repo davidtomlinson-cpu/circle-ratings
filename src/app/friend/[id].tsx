@@ -5,7 +5,6 @@ import { Field } from '../../components/Field';
 import { Icon } from '../../components/Icon';
 import { CatChips } from '../../components/CatChips';
 import { openTitle } from '../../components/TitleRow';
-import { TheirCircle } from '../../components/TheirCircle';
 import { BackHeader, Btn, Card, Disc, H, HeartPill, ListRow, Page, Row, T } from '../../components/ui';
 import { item, type Custom } from '../../data/model';
 import type { Cat } from '../../data/types';
@@ -34,6 +33,18 @@ export default function Friend() {
   const [confirm, setConfirm] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const [theirs, setTheirs] = useState<{ shared: boolean; count: number } | null>(null);
+
+  useEffect(() => {
+    if (!id || !m) return;
+    let live = true;
+    void supabase.rpc('friend_circle', { p_friend: id }).then(({ data, error }) => {
+      if (error || !live) return;
+      const d = data as { shared: boolean; people?: unknown[] };
+      setTheirs({ shared: d.shared, count: d.people?.length ?? 0 });
+    });
+    return () => { live = false; };
+  }, [id, !!m]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!id || !m?.iSee) return;
@@ -120,6 +131,20 @@ export default function Friend() {
         </Card>
       )}
 
+      <Card onPress={() => router.push(`/friend-circle/${m.id}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <Icon name="users" size={22} color={color.a300} />
+        <View style={{ flex: 1 }}>
+          <T size={15} weight="bold">{m.name.split(' ')[0]}’s circle</T>
+          <T size={12} color={c.textMuted}>
+            {!theirs ? 'See who else is in it'
+              : !theirs.shared ? 'Kept private'
+              : theirs.count ? `${theirs.count} ${theirs.count === 1 ? 'person' : 'people'} · invite them to yours`
+              : 'No one else yet'}
+          </T>
+        </View>
+        <Icon name="chevronRight" size={18} color={c.textMuted} />
+      </Card>
+
       {!m.iSee ? (
         <Card style={{ alignItems: 'center', gap: 8, paddingVertical: 28 }}>
           <Icon name="lock" size={28} color={color.n400} />
@@ -155,8 +180,6 @@ export default function Friend() {
           {rows && !rows.length && <T size={14} color={c.textMuted} center>Nothing rated yet.</T>}
         </>
       )}
-
-      <TheirCircle friendId={m.id} first={m.name.split(' ')[0]} />
 
       <T size={12} color={c.textMuted}>{m.seesMine ? `${m.name.split(' ')[0]} can see your list.` : `${m.name.split(' ')[0]} can’t see your list.`} Change this in Privacy.</T>
 

@@ -57,7 +57,6 @@ export function TheirCircle({ friendId, first }: { friendId: string; first: stri
 
   return (
     <View style={{ gap: 8 }}>
-      <T size={16} weight="bold">In {first}’s circle</T>
       {!shared ? (
         <Card><T size={13} color={c.textMuted}>{first} keeps their circle to themselves.</T></Card>
       ) : !people.length ? (
