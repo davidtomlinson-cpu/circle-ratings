@@ -5,6 +5,7 @@ import { Field } from '../../components/Field';
 import { Icon } from '../../components/Icon';
 import { CatChips } from '../../components/CatChips';
 import { openTitle } from '../../components/TitleRow';
+import { TheirCircle } from '../../components/TheirCircle';
 import { BackHeader, Btn, Card, Disc, H, HeartPill, ListRow, Page, Row, T } from '../../components/ui';
 import { item, type Custom } from '../../data/model';
 import type { Cat } from '../../data/types';
@@ -154,6 +155,8 @@ export default function Friend() {
           {rows && !rows.length && <T size={14} color={c.textMuted} center>Nothing rated yet.</T>}
         </>
       )}
+
+      <TheirCircle friendId={m.id} first={m.name.split(' ')[0]} />
 
       <T size={12} color={c.textMuted}>{m.seesMine ? `${m.name.split(' ')[0]} can see your list.` : `${m.name.split(' ')[0]} can’t see your list.`} Change this in Privacy.</T>
 

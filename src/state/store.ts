@@ -48,7 +48,7 @@ export type Member = {
   rated: number | null; // only when I can see their list
   topKey: string | null;
 };
-type Settings = { contribute: boolean; notify: boolean; remind: boolean };
+type Settings = { contribute: boolean; notify: boolean; remind: boolean; circle: boolean };
 
 type UserData = {
   userId: string | null;
@@ -116,7 +116,7 @@ const EMPTY: UserData = {
   custom: {},
   vis: 'all',
   grants: {},
-  settings: { contribute: true, notify: true, remind: true },
+  settings: { contribute: true, notify: true, remind: true, circle: true },
   circle: [],
   titleIds: {},
   access: null,
@@ -181,7 +181,7 @@ export const useApp = create<State>()(
           const [titles, profile, want, ratings, circle, grants] = await Promise.all([
             // The fixed Top 50 / extra list and my own custom titles; catalogue titles come with my ratings and watchlist below.
             supabase.from('titles').select(TITLE_COLS).or(`source.in.(top50,extra),created_by.eq.${uid}`),
-            supabase.from('profiles').select('display_name, visibility, contribute_worldwide, notify_circle, remind_billing').eq('id', uid).single(),
+            supabase.from('profiles').select('display_name, visibility, contribute_worldwide, notify_circle, remind_billing, share_circle').eq('id', uid).single(),
             supabase.from('watchlist').select(`title_id, titles(${TITLE_COLS})`),
             supabase.from('ratings').select(`title_id, hearts, rated_at, from_watchlist, titles(${TITLE_COLS})`).eq('user_id', uid),
             supabase.rpc('circle_overview'),
@@ -226,7 +226,7 @@ export const useApp = create<State>()(
             want: Object.fromEntries(want.data.filter((w) => keyOf[w.title_id]).map((w) => [keyOf[w.title_id], 1 as const])),
             name: p.display_name,
             vis: p.visibility as Visibility,
-            settings: { contribute: p.contribute_worldwide, notify: p.notify_circle, remind: p.remind_billing },
+            settings: { contribute: p.contribute_worldwide, notify: p.notify_circle, remind: p.remind_billing, circle: p.share_circle },
             circle: toMembers(circle.data),
             grants: Object.fromEntries(grants.data.map((g) => [g.viewer_id, true])),
           });
@@ -423,7 +423,7 @@ export const useApp = create<State>()(
         setSetting: (k, v) => {
           const prev = get().settings;
           set({ settings: { ...prev, [k]: v } });
-          const col = { contribute: 'contribute_worldwide', notify: 'notify_circle', remind: 'remind_billing' }[k];
+          const col = { contribute: 'contribute_worldwide', notify: 'notify_circle', remind: 'remind_billing', circle: 'share_circle' }[k];
           void write(() => supabase.from('profiles').update({ [col]: v }).eq('id', get().userId!), { settings: prev });
         },
 

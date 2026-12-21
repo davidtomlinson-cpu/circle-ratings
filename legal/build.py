@@ -2,7 +2,7 @@
 import sys, pathlib, html
 here = pathlib.Path(__file__).parent
 email, out = sys.argv[1], pathlib.Path(sys.argv[2])
-UPDATED = '22 November 2026'
+UPDATED = '21 December 2026'
 CSS = """
 :root{--bg:#fbf7f2;--text:#231a15;--muted:#6b5d54;--line:#e6dcd2;--accent:#b5452f;--th:#f3ebe2}
 @media (prefers-color-scheme:dark){:root{--bg:#1a1411;--text:#f2e9e1;--muted:#b3a397;--line:#3a2f29;--accent:#f08a6d;--th:#261d18}}

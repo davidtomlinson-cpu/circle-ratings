@@ -73,6 +73,20 @@ export default function Privacy() {
           {...({ activeThumbColor: color.n100 } as object)}
         />
       </Row>
+
+      <Row style={{ backgroundColor: color.n800, borderRadius: 24, padding: 16 }}>
+        <View style={{ flex: 1 }}>
+          <T size={14} weight="bold">Let my circle see who else is in it</T>
+          <T size={12} color={c.textMuted}>Friends see the names in your circle and can invite each other. Turn off to keep it to yourself.</T>
+        </View>
+        <Switch
+          value={s.settings.circle ?? true}
+          onValueChange={(v) => s.setSetting('circle', v)}
+          trackColor={{ false: color.n600, true: color.s500 }}
+          thumbColor={color.n100}
+          {...({ activeThumbColor: color.n100 } as object)}
+        />
+      </Row>
     </Page>
   );
 }
