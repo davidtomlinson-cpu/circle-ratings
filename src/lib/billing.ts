@@ -246,6 +246,7 @@ export function introPhrase(o: Offer, period: Period) {
   if (!o.introPrice) return '';
   const price = nicePrice(o.introPrice);
   const unit = period === 'year' ? 'year' : 'month';
+  if (unit === 'month' && o.introPeriods === 12) return `${price} a month for your first year`;
   return o.introPeriods > 1
     ? `${price} a ${unit} for your first ${o.introPeriods} ${unit}s`
     : `${price} for your first ${unit}`;
