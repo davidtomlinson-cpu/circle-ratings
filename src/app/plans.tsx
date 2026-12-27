@@ -15,6 +15,8 @@ import { useApp } from '../state/store';
 import { c, color } from '../theme';
 
 const addDays = (n: number) => new Date(Date.now() + n * 86400000);
+// Boxing Day sale: the banner only shows while the store is really giving this person a discounted price.
+const SALE_ENDS = Date.parse('2027-01-01T00:00:00Z'); // midnight UK, 31 Dec
 
 export default function Plans() {
   const s = useApp();
@@ -23,6 +25,7 @@ export default function Plans() {
   const [tier, setTier] = useState<Tier>('individual');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [saleOn] = useState(() => Date.now() < SALE_ENDS);
 
   const [loadError, setLoadError] = useState('');
   const load = () =>
@@ -85,6 +88,12 @@ export default function Plans() {
   return (
     <Page>
       <Logo mark={56} text={26} />
+      {!!offer?.introPrice && saleOn && (
+        <Card bg={color.a400} style={{ padding: 12, alignItems: 'center' }}>
+          <T size={15} weight="bold" color={c.ink} center>Boxing Day sale · ends 31 December</T>
+          <T size={12} color={c.ink} center>New members save up to 63% for their whole first year</T>
+        </Card>
+      )}
       <View>
         <H size={32}>{headline}</H>
         <T size={13} color={c.textMuted}>{trial || intro ? 'Step 2 of 2' : 'Your ratings and lists are kept safe'}</T>

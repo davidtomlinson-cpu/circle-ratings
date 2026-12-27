@@ -26,7 +26,10 @@ Every product gets a **7-day free trial** for new subscribers.
 - App Store: the 99p offer ends 26 Dec. A Pay as you go offer, 1 month × 12 periods at £1.49 / £2.99 / £4.99, runs 26–31 Dec. The Free 1-week offer starts 1 Jan 2027.
 - The paywall reads "£1.49 a month for your first year, then £3.99/month" from the store's offer. Nothing is hard-coded.
 - Only people who have never had that subscription (or, on iPhone, never had any intro offer in the group) are eligible. Lapsed trial users won't see it; that's a store rule.
-- Annual plans keep the plain 7-day free trial throughout. The server works out the plan from the `cr_individual` / `cr_family` / `cr_extended` part of the ID, so keep those exactly as written.
+- Annual plans in the sale: first year at Individual £14.99, Family £29.99, Extended family £49.99, then the normal annual price.
+  - App Store: on each annual product, Pay as you go, duration 1 year, 1 period, 26–31 Dec (replacing the Free 1-week offer for those dates; a new Free 1-week offer from 1 Jan 2027).
+  - Google Play: offer `boxingday` on each annual base plan, new customer acquisition, a single discounted phase of 1 year, ending 1 Jan 2027 00:00 UTC.
+- The paywall shows a "Boxing Day sale · ends 31 December" banner only while the store is giving that person a discounted price, and never after 31 Dec. The server works out the plan from the `cr_individual` / `cr_family` / `cr_extended` part of the ID, so keep those exactly as written.
 
 ## 1. Apple: App Store Connect (about 45 minutes)
 
