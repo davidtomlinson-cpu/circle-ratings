@@ -128,6 +128,17 @@ footer a{color:var(--soft);margin-right:18px}
 
 <section id="plans">
   <div class="wrap">
+    <div id="sale" hidden>
+      <h2>Boxing Day sale: up to 63% off your first year</h2>
+      <p>For new members who join by 31 December. After your first year, the normal price applies. Cancel any time.</p>
+      <div class="plans">
+        <div class="plan"><h3>Individual</h3><div class="price">£1.49</div><p>a month for your first year, then £3.99. Or £14.99 for your first year paid annually.</p></div>
+        <div class="plan"><h3>Family</h3><div class="price">£2.99</div><p>a month for your first year, then £6.99. Or £29.99 for your first year paid annually. Up to 6 people.</p></div>
+        <div class="plan"><h3>Extended family</h3><div class="price">£4.99</div><p>a month for your first year, then £9.99. Or £49.99 for your first year paid annually. Up to 10 people.</p></div>
+      </div>
+      <p class="note">Offer prices are set in the App Store and Google Play and go to people who haven’t had a trial or offer on that plan before. UK prices; they may differ elsewhere.</p>
+    </div>
+    <div id="normal">
     <h2>Bring the whole house</h2>
     <p>Every plan starts with a 7-day free trial. Family plans cover everyone at home with one subscription.</p>
     <div class="plans">
@@ -136,8 +147,16 @@ footer a{color:var(--soft);margin-right:18px}
       <div class="plan"><h3>Extended family</h3><div class="price">£9.99</div><p>a month, for up to 10 people</p></div>
     </div>
     <p class="note">Annual plans are also available in the app. Prices in the App Store and Google Play may differ outside the UK.</p>
+    </div>
   </div>
 </section>
+<script>
+  // Boxing Day sale: shown until midnight UK on 31 December 2026, then the normal prices come back by themselves.
+  if (Date.now() < Date.parse('2027-01-01T00:00:00Z')) {
+    document.getElementById('sale').hidden = false;
+    document.getElementById('normal').hidden = true;
+  }
+</script>
 
 <footer>
   <div class="wrap">
